@@ -108,6 +108,8 @@ fn build_pr_app() -> App {
     )
     .expect("build pr app");
     app.pr_info = Some(sample_pr_info());
+    // Opening the overview must not start a real `gh` worker in unit tests.
+    app.image_protocol = crate::app::ImageProtocolSetting::None;
     app.rebuild_annotations();
     app
 }
@@ -739,4 +741,87 @@ fn should_refuse_overview_without_pr_info() {
     app.pr_info = None;
     app.open_pr_overview();
     assert_eq!(app.input_mode, InputMode::Normal);
+}
+
+/// Red and blue stripes 10 px tall: at the half-block font size (10x20 px)
+/// every cell gets a red upper and a blue lower half, so it draws as `▀`. A
+/// single colour would draw as coloured spaces.
+fn striped_image(width: u32, height: u32) -> image::DynamicImage {
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(width, height, |_, y| {
+        if (y / 10) % 2 == 0 {
+            image::Rgb([255, 0, 0])
+        } else {
+            image::Rgb([0, 0, 255])
+        }
+    }))
+}
+
+#[test]
+fn should_reserve_rows_under_a_loaded_image_and_keep_media_rows_on_placeholders() {
+    let mut app = media_app();
+    let before = crate::ui::pr_overview::overview_layout(&app, 80, 10);
+    assert!(before.images.is_empty(), "nothing loaded yet");
+
+    // 80x80 px at the half-block font size (10x20 px) is 8x4 cells.
+    app.set_overview_image_for_test("https://x/shot.png", striped_image(80, 80));
+    let layout = crate::ui::pr_overview::overview_layout(&app, 80, 10);
+    assert_eq!(layout.images.len(), 1);
+    let slot = &layout.images[0];
+    assert_eq!((slot.size.width, slot.size.height), (8, 4));
+    assert_eq!(
+        layout.body.lines.len(),
+        before.body.lines.len() + 4,
+        "the image takes its own rows"
+    );
+    let text: Vec<String> = layout.body.lines.iter().map(|l| l.to_string()).collect();
+    assert!(text[slot.row - 1].contains("[image: shot]"), "{text:?}");
+    for (row, media) in &layout.body.media {
+        assert!(text[*row].contains(&media.placeholder()), "{text:?}");
+    }
+
+    // The image is capped by the row limit.
+    let small = crate::ui::pr_overview::overview_layout(&app, 80, 2);
+    assert_eq!(small.images[0].size.height, 2);
+}
+
+#[test]
+fn should_draw_loaded_images_and_show_them_full_screen_on_enter() {
+    let mut app = media_app();
+    app.set_overview_image_for_test("https://x/shot.png", striped_image(80, 80));
+    app.open_pr_overview();
+    let screen = draw_full(&mut app);
+    assert!(screen.contains('▀'), "half-block image drawn\n{screen}");
+
+    app.overview_select_media(true);
+    app.overview_activate();
+    assert!(
+        app.pr_overview.fullscreen,
+        "a loaded image opens full screen"
+    );
+    let screen = draw_full(&mut app);
+    assert!(screen.contains("[image: shot]"), "{screen}");
+    assert!(
+        !screen.contains("Status:"),
+        "full screen hides the overview\n{screen}"
+    );
+
+    app.overview_back();
+    assert!(!app.pr_overview.fullscreen);
+    assert_eq!(
+        app.input_mode,
+        InputMode::PrOverview,
+        "Esc leaves full screen first"
+    );
+    app.overview_back();
+    assert_eq!(app.input_mode, InputMode::Normal);
+}
+
+#[test]
+fn should_not_request_images_when_image_protocol_is_none() {
+    let mut app = media_app();
+    app.open_pr_overview();
+    assert!(
+        !app.take_pending_image_probe(),
+        "no terminal query when images are off"
+    );
 }

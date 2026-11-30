@@ -447,6 +447,7 @@ fn main() -> anyhow::Result<()> {
         app.relative_line_numbers = cfg.relative_line_numbers.unwrap_or(false);
         app.word_diff = cfg.word_diff.unwrap_or(true);
         app.markdown_rendered = cfg.render_markdown.unwrap_or(true);
+        app.image_protocol = app::ImageProtocolSetting::from_config(cfg.image_protocol.as_deref());
         // Open in single-file view when the user opts in. Pristine
         // `--all-files` already turned it on inside `App::new`, so we
         // only toggle if it's still off.
@@ -534,6 +535,7 @@ fn main() -> anyhow::Result<()> {
         app.poll_pr_stack_events();
         app.poll_pr_submit_events();
         app.poll_pr_draft_delete_events();
+        needs_redraw |= app.poll_overview_image_events();
         needs_redraw |= app.poll_editor_launches();
         needs_redraw |= app.poll_persisted_session_changes();
         needs_redraw |= app.poll_diff_watch_changes();
@@ -592,7 +594,13 @@ fn main() -> anyhow::Result<()> {
                 Event::Key(key)
                     if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
                 {
-                    if handler::handle_key(&mut app, key) {
+                    let handled = handler::handle_key(&mut app, key);
+                    // The PR overview asked for the terminal's graphics
+                    // query; it reads stdin, so it runs here between events.
+                    if app.take_pending_image_probe() {
+                        app.probe_image_picker();
+                    }
+                    if handled {
                         // The frame is drawn before the next queued key is read.
                         break;
                     }

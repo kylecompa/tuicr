@@ -1318,6 +1318,10 @@ pub struct App {
     pub help_state: HelpState,
     /// Scroll and media selection of the PR overview (`InputMode::PrOverview`).
     pub(crate) pr_overview: PrOverviewState,
+    /// Downloaded PR images and the terminal's graphics protocol.
+    pub(crate) overview_images: images::OverviewImages,
+    /// Config `image_protocol`.
+    pub image_protocol: ImageProtocolSetting,
     pub summary_state: SummaryState,
     /// File-tree include/exclude filters and `/` search.
     pub file_filter: FileTreeFilter,
@@ -2114,6 +2118,8 @@ pub(crate) struct PrOverviewState {
     pub(crate) total_lines: usize,
     /// Row and reference of every media placeholder in the drawn content.
     pub(crate) media: Vec<(usize, crate::ui::markdown::MediaRef)>,
+    /// The selected image fills the view (`Enter`).
+    pub(crate) fullscreen: bool,
 }
 
 #[derive(Debug, Default)]
@@ -2292,7 +2298,9 @@ mod file_filter;
 mod file_picker;
 mod gaps;
 mod generated;
+mod images;
 mod init;
+pub use images::ImageProtocolSetting;
 mod media;
 mod modes;
 mod navigation;

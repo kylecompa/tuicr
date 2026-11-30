@@ -551,6 +551,8 @@ impl App {
             diff_state: DiffState::default(),
             help_state: HelpState::default(),
             pr_overview: PrOverviewState::default(),
+            overview_images: images::OverviewImages::default(),
+            image_protocol: ImageProtocolSetting::default(),
             summary_state: SummaryState::default(),
             file_filter: FileTreeFilter::default(),
             transparent_background: false,

@@ -1254,8 +1254,9 @@ pub fn handle_pr_overview_action(app: &mut App, action: Action) {
         Action::GoToBottom => app.overview_scroll_to(false),
         Action::NextMedia => app.overview_select_media(true),
         Action::PrevMedia => app.overview_select_media(false),
-        Action::OpenMedia | Action::SubmitInput => app.overview_open_selected(),
-        Action::ExitMode => app.close_pr_overview(),
+        Action::OpenMedia => app.overview_open_selected(),
+        Action::SubmitInput => app.overview_activate(),
+        Action::ExitMode => app.overview_back(),
         _ => {}
     }
 }

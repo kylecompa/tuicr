@@ -15,6 +15,7 @@ import urllib.parse
 from .core import Fake
 
 API_VALUE_FLAGS = ("-H", "--hostname", "--jq", "-f", "-F", "--method", "--input", "-X")
+EMPTY_BODY_HTML = {"data": {"repository": {"pullRequest": {"bodyHTML": "", "comments": {"nodes": []}}}}}
 EMPTY_THREADS = {
     "data": {
         "repository": {
@@ -155,6 +156,12 @@ def graphql(f: Fake, fields: dict[str, str]) -> None:
                 p = os.path.join(f.data_dir, "contents", fixture_name(v.split(":", 1)[1]))
                 repo[f"f{m.group(1)}"] = {"text": open(p).read(), "isTruncated": False} if os.path.exists(p) else None
         f.out(json.dumps({"data": {"repository": repo}}) + "\n")
+    if "bodyHTML" in q:
+        # Rendered description and comments; GitHub signs private image URLs in them. The scenario's image server
+        # replaces {IMAGE_BASE}.
+        base = os.environ.get("E2E_IMAGE_BASE", "http://127.0.0.1:9")
+        html = f.load("body_html.json") if f.has("body_html.json") else json.dumps(EMPTY_BODY_HTML)
+        f.out(html.replace("{IMAGE_BASE}", base))
     if "reviewThreads" in q:
         f.serve("threads.json", json.dumps(EMPTY_THREADS))
     if "viewer { login }" in q:

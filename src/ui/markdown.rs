@@ -26,6 +26,7 @@ use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use crate::html_tags::{attribute, tag_name};
 use crate::syntax::SyntaxHighlighter;
 use crate::syntax::cmark::MarkdownPalette;
 use crate::theme::Theme;
@@ -102,6 +103,21 @@ pub(crate) fn render(theme: &Theme, body: &str, width: usize) -> Vec<Line<'stati
 pub(crate) fn render_with_media(theme: &Theme, body: &str, width: usize) -> RenderedBody {
     render_with(theme.syntax_highlighter(), body, width)
 }
+
+/// Every image and video in `body`, in document order.
+pub(crate) fn extract_media(body: &str) -> Vec<MediaRef> {
+    static PLAIN: std::sync::OnceLock<SyntaxHighlighter> = std::sync::OnceLock::new();
+    let hl = PLAIN.get_or_init(SyntaxHighlighter::plain);
+    render_with(hl, body, EXTRACT_WIDTH)
+        .media
+        .into_iter()
+        .map(|(_, media)| media)
+        .collect()
+}
+
+/// Wide enough that extraction never wraps, small enough that a rule line
+/// (drawn at full width) stays cheap.
+const EXTRACT_WIDTH: usize = 4096;
 
 fn render_with(hl: &SyntaxHighlighter, body: &str, width: usize) -> RenderedBody {
     let mut renderer = Renderer::new(hl, width.max(1));
@@ -712,54 +728,6 @@ impl<'a> Renderer<'a> {
     }
 }
 
-/// Lower-cased tag name with a leading `/` for closing tags (`</b>` → `/b`).
-fn tag_name(tag: &str) -> String {
-    let inner = tag.trim_start_matches('<').trim_end_matches('>');
-    let (slash, inner) = match inner.strip_prefix('/') {
-        Some(rest) => ("/", rest),
-        None => ("", inner),
-    };
-    let name: String = inner
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric())
-        .collect();
-    let self_closing = if name.eq_ignore_ascii_case("br") && inner.trim_end().ends_with('/') {
-        "/"
-    } else {
-        ""
-    };
-    format!("{slash}{}{self_closing}", name.to_ascii_lowercase())
-}
-
-/// Value of attribute `name` in an HTML start tag (quoted with `"` or `'`).
-fn attribute(tag: &str, name: &str) -> Option<String> {
-    let lower = tag.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(found) = lower[from..].find(name) {
-        let at = from + found;
-        from = at + name.len();
-        let before = lower[..at].chars().next_back();
-        if !before.is_some_and(char::is_whitespace) {
-            continue;
-        }
-        let rest = tag[at + name.len()..].trim_start();
-        let Some(rest) = rest.strip_prefix('=') else {
-            continue;
-        };
-        let rest = rest.trim_start();
-        let quote = rest.chars().next()?;
-        if quote == '"' || quote == '\'' {
-            let value = &rest[1..];
-            return value.find(quote).map(|end| value[..end].to_string());
-        }
-        let end = rest
-            .find(|c: char| c.is_whitespace() || c == '>')
-            .unwrap_or(rest.len());
-        return Some(rest[..end].trim_end_matches('/').to_string());
-    }
-    None
-}
-
 fn runs_width(runs: &[Run]) -> usize {
     runs.iter().map(|(_, t)| t.width()).sum()
 }
@@ -999,6 +967,26 @@ mod tests {
                 "[video: v.mp4]"
             ]
         );
+    }
+
+    #[test]
+    fn should_extract_media_in_document_order() {
+        let media = extract_media(
+            "<img alt=\"a\" src=\"https://x/a.png\">\n\ntext ![b](https://x/b.png)\n\nhttps://github.com/user-attachments/assets/c",
+        );
+        assert_eq!(
+            media,
+            vec![
+                MediaRef::new(MediaKind::Image, "a", "https://x/a.png"),
+                MediaRef::new(MediaKind::Image, "b", "https://x/b.png"),
+                MediaRef::new(
+                    MediaKind::Video,
+                    "",
+                    "https://github.com/user-attachments/assets/c"
+                ),
+            ]
+        );
+        assert_eq!(media[2].label, "c");
     }
 
     #[test]

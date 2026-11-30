@@ -238,7 +238,11 @@ URLs open. If no browser starts, for example over SSH, the status bar says so,
 and you can paste the copied URL.
 
 `<leader>o` or `:overview` opens the PR overview: the title, status, reviewers,
-CI checks, description, and conversation comments in one full-screen view.
+CI checks, description, and conversation comments in one full-screen view. On
+GitHub, in a terminal that can show images (see `image_protocol` in
+[CONFIG.md](CONFIG.md)), the overview downloads the images when it opens and
+draws each one under its placeholder. An image that is partly scrolled out of
+view is not drawn until it is wholly in view.
 
 | Key | Action |
 |-----|--------|
@@ -247,8 +251,9 @@ CI checks, description, and conversation comments in one full-screen view.
 | `Ctrl-f` / `Ctrl-b` / `PageDown` / `PageUp` | Full page down / up |
 | `g` / `G` | Go to top / bottom |
 | `Tab` / `Shift-Tab` | Select the next / previous image or video (marked `▶`) |
-| `o` / `Enter` | Open the selected image or video in the browser |
-| `q` / `Esc` | Close the overview |
+| `o` | Open the selected image or video in the browser |
+| `Enter` | Show the selected image full screen when it is drawn inline, else open it in the browser; in full screen, return to the overview |
+| `q` / `Esc` | Leave full screen, then close the overview |
 
 ## Visual mode
 

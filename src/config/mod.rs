@@ -275,6 +275,9 @@ pub struct AppConfig {
     /// Draw PR descriptions and PR comments as rendered markdown (default)
     /// rather than coloured source. Toggled with `<leader>m`.
     pub render_markdown: Option<bool>,
+    /// How the PR overview draws images: `auto` (query the terminal),
+    /// `kitty`, `iterm2`, `sixel`, `halfblocks`, or `none` (placeholders only).
+    pub image_protocol: Option<String>,
     pub export_legend: Option<bool>,
     pub cursor_line: Option<bool>,
     pub search_highlight: Option<bool>,
@@ -383,6 +386,7 @@ const KNOWN_KEYS: &[&str] = &[
     "relative_line_numbers",
     "word_diff",
     "render_markdown",
+    "image_protocol",
     "export_legend",
     "cursor_line",
     "search_highlight",
@@ -812,6 +816,12 @@ fn load_config_from_path(path: &Path) -> Result<ConfigLoadOutcome> {
         relative_line_numbers: read_bool(table, "relative_line_numbers", &mut warnings),
         word_diff: read_bool(table, "word_diff", &mut warnings),
         render_markdown: read_bool(table, "render_markdown", &mut warnings),
+        image_protocol: read_enum(
+            table,
+            "image_protocol",
+            &["auto", "kitty", "iterm2", "sixel", "halfblocks", "none"],
+            &mut warnings,
+        ),
         commit_order: read_enum(
             table,
             "commit_order",
@@ -1656,6 +1666,29 @@ mod tests {
             Some(false)
         );
         assert!(outcome.warnings.is_empty());
+    }
+
+    #[test]
+    fn should_parse_image_protocol() {
+        let outcome = parse_config("image_protocol = \"halfblocks\"\n");
+        assert_eq!(
+            outcome
+                .config
+                .as_ref()
+                .and_then(|cfg| cfg.image_protocol.as_deref()),
+            Some("halfblocks")
+        );
+        assert!(outcome.warnings.is_empty());
+
+        let outcome = parse_config("image_protocol = \"ascii\"\n");
+        assert_eq!(
+            outcome
+                .config
+                .as_ref()
+                .and_then(|cfg| cfg.image_protocol.as_deref()),
+            None
+        );
+        assert_eq!(outcome.warnings.len(), 1);
     }
 
     #[test]

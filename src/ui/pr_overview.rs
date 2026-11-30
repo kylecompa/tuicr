@@ -5,16 +5,18 @@
 
 use ratatui::{
     Frame,
-    layout::Rect,
+    layout::{Rect, Size},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
 };
 
+use ratatui_image::Image;
+
 use crate::app::App;
 use crate::model::CommentType;
 use crate::ui::comment_panel::{self, CommentTypePresentation};
-use crate::ui::markdown::RenderedBody;
+use crate::ui::markdown::{MediaKind, RenderedBody};
 use crate::ui::pr_info_panel;
 use crate::ui::styles;
 
@@ -76,6 +78,56 @@ pub(crate) fn overview_content(app: &App, width: usize) -> RenderedBody {
     out
 }
 
+/// Where an image is drawn: its first row and its size in cells.
+pub(crate) struct ImageSlot {
+    pub(crate) row: usize,
+    pub(crate) size: Size,
+    pub(crate) url: String,
+}
+
+/// `overview_content` with blank rows reserved under every loaded image's
+/// placeholder, where the image is drawn.
+pub(crate) struct OverviewLayout {
+    pub(crate) body: RenderedBody,
+    pub(crate) images: Vec<ImageSlot>,
+}
+
+/// Lay the overview out at `width` columns; an image takes at most
+/// `max_image_rows` rows.
+pub(crate) fn overview_layout(app: &App, width: usize, max_image_rows: u16) -> OverviewLayout {
+    let content = overview_content(app, width);
+    let max = Size::new(
+        u16::try_from(width).unwrap_or(u16::MAX).max(1),
+        max_image_rows.max(1),
+    );
+    let mut lines = Vec::with_capacity(content.lines.len());
+    let mut media = Vec::with_capacity(content.media.len());
+    let mut images = Vec::new();
+    let mut pending = content.media.into_iter().peekable();
+    for (row, line) in content.lines.into_iter().enumerate() {
+        let new_row = lines.len();
+        lines.push(line);
+        while let Some((_, item)) = pending.next_if(|(r, _)| *r == row) {
+            media.push((new_row, item.clone()));
+            if item.kind != MediaKind::Image {
+                continue;
+            }
+            if let Some(size) = app.overview_image_size(&item.url, max) {
+                images.push(ImageSlot {
+                    row: lines.len(),
+                    size,
+                    url: item.url,
+                });
+                lines.extend((0..size.height).map(|_| Line::default()));
+            }
+        }
+    }
+    OverviewLayout {
+        body: RenderedBody { lines, media },
+        images,
+    }
+}
+
 pub(crate) fn render(frame: &mut Frame, app: &mut App, area: Rect) {
     let theme = &app.theme;
     frame.render_widget(Clear, area);
@@ -92,9 +144,15 @@ pub(crate) fn render(frame: &mut Frame, app: &mut App, area: Rect) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
+    if app.pr_overview.fullscreen {
+        render_fullscreen(frame, app, inner);
+        return;
+    }
+
     let width = (inner.width as usize).saturating_sub(INDICATOR_WIDTH);
-    let content = overview_content(app, width);
     let height = inner.height as usize;
+    let layout = overview_layout(app, width, (inner.height / 2).max(1));
+    let content = layout.body;
     let state = &mut app.pr_overview;
     state.viewport_height = height;
     state.total_lines = content.lines.len();
@@ -136,4 +194,57 @@ pub(crate) fn render(frame: &mut Frame, app: &mut App, area: Rect) {
         Paragraph::new(lines).style(Style::default().bg(app.theme.panel_bg)),
         inner,
     );
+
+    // Images draw only when wholly in view: terminal graphics cannot be
+    // clipped by a scroll offset the way text can.
+    let scroll = app.pr_overview.scroll;
+    for slot in layout.images {
+        let Some(top) = slot.row.checked_sub(scroll) else {
+            continue;
+        };
+        if top + slot.size.height as usize > height {
+            continue;
+        }
+        let area = Rect::new(
+            inner.x + INDICATOR_WIDTH as u16,
+            inner.y + top as u16,
+            slot.size
+                .width
+                .min(inner.width.saturating_sub(INDICATOR_WIDTH as u16)),
+            slot.size.height,
+        );
+        if let Some(protocol) = app.overview_image_protocol(&slot.url, slot.size) {
+            frame.render_widget(Image::new(protocol), area);
+        }
+    }
+}
+
+/// The selected image, as large as the view allows, centred.
+fn render_fullscreen(frame: &mut Frame, app: &mut App, inner: Rect) {
+    let Some(media) = app.overview_selected_media() else {
+        app.pr_overview.fullscreen = false;
+        return;
+    };
+    // Row 0 names the image; the image gets the rest.
+    let room = Size::new(inner.width, inner.height.saturating_sub(1));
+    let Some(size) = app.overview_image_size(&media.url, room) else {
+        app.pr_overview.fullscreen = false;
+        return;
+    };
+    let area = Rect::new(
+        inner.x + (room.width.saturating_sub(size.width)) / 2,
+        inner.y + 1 + (room.height.saturating_sub(size.height)) / 2,
+        size.width,
+        size.height,
+    );
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            media.placeholder(),
+            styles::dim_style(&app.theme),
+        ))),
+        Rect::new(inner.x, inner.y, inner.width, 1),
+    );
+    if let Some(protocol) = app.overview_image_protocol(&media.url, size) {
+        frame.render_widget(Image::new(protocol), area);
+    }
 }

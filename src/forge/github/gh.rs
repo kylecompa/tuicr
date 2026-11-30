@@ -290,6 +290,30 @@ where
         Ok(self.get_pull_request_info(target)?.details)
     }
 
+    /// One GraphQL query for `bodyHTML` of the description and comments; see
+    /// `body_html` for why the rendered HTML, not the markdown, has the URLs.
+    fn get_pull_request_image_urls(
+        &self,
+        repository: &ForgeRepository,
+        number: u64,
+    ) -> Result<crate::forge::traits::PullRequestImageUrls> {
+        let mut args = vec![
+            "api".to_string(),
+            "graphql".to_string(),
+            "-f".to_string(),
+            format!("query={}", super::body_html::build_query()),
+            "-f".to_string(),
+            format!("owner={}", repository.owner),
+            "-f".to_string(),
+            format!("name={}", repository.name),
+            "-F".to_string(),
+            format!("number={number}"),
+        ];
+        push_hostname(&mut args, &repository.host);
+        let output = self.run_gh(args, &repository.host)?;
+        super::body_html::parse_image_urls(&output)
+    }
+
     fn get_pull_request_info(&self, target: PullRequestTarget) -> Result<PullRequestInfo> {
         let repository = self.resolve_repository(&target)?;
         let output = self.run_gh(

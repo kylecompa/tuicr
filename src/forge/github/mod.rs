@@ -1,3 +1,4 @@
+pub(crate) mod body_html;
 pub mod gh;
 pub mod models;
 pub mod pr_info;

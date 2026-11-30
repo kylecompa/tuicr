@@ -625,6 +625,17 @@ pub struct PullRequestIssueComment {
     pub created_at: Option<DateTime<Utc>>,
 }
 
+/// Fetchable image URLs for a PR's description and conversation comments,
+/// in document order per body: `comments[i]` belongs to
+/// `PullRequestInfo::issue_comments[i]`. GitHub returns signed URLs for
+/// private attachments, which expire within minutes, so callers download
+/// them at once and never store them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PullRequestImageUrls {
+    pub description: Vec<String>,
+    pub comments: Vec<Vec<String>>,
+}
+
 /// Extended PR metadata rendered at the top of the diff view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequestInfo {
@@ -733,6 +744,18 @@ pub trait ForgeBackend {
     fn get_pull_request_info(&self, target: PullRequestTarget) -> Result<PullRequestInfo> {
         let details = self.get_pull_request(target)?;
         Ok(PullRequestInfo::from_details(details))
+    }
+    /// Image URLs that can be downloaded for the PR overview, from the
+    /// forge's rendered HTML. The default is unsupported: the overview then
+    /// keeps its `[image: …]` placeholders.
+    fn get_pull_request_image_urls(
+        &self,
+        _repository: &ForgeRepository,
+        _number: u64,
+    ) -> Result<PullRequestImageUrls> {
+        Err(TuicrError::UnsupportedOperation(
+            "this forge does not provide rendered PR images".to_string(),
+        ))
     }
     fn get_pull_request_diff(&self, pr: &PullRequestDetails) -> Result<Vec<FilePatch>>;
     /// Fetch the requested file lines from the forge for context expansion.

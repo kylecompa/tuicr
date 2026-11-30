@@ -76,6 +76,8 @@ two-face = { version = "0.5", default-features = false, features = ["syntect-def
 # Terminal background detection
 terminal-colorsaurus = "1"
 pulldown-cmark = { version = "0.13.4", default-features = false }
+ratatui-image = { version = "11", default-features = false, features = ["crossterm"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 # Bounded wait on /dev/tty for the startup keyboard protocol probe.
 [target.'cfg(unix)'.dependencies]

@@ -8,6 +8,7 @@ pub mod forge;
 pub mod generated;
 pub mod handler;
 pub mod hash;
+pub(crate) mod html_tags;
 pub mod input;
 pub mod model;
 pub mod output;

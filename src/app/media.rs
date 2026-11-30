@@ -102,6 +102,7 @@ impl App {
         }
         self.input_mode = InputMode::PrOverview;
         self.pr_overview = PrOverviewState::default();
+        self.request_overview_images();
     }
 
     pub(crate) fn close_pr_overview(&mut self) {
@@ -153,6 +154,31 @@ impl App {
     pub(crate) fn overview_selected_media(&self) -> Option<MediaRef> {
         let idx = self.pr_overview.selected?;
         self.pr_overview.media.get(idx).map(|(_, m)| m.clone())
+    }
+
+    /// `Enter` in the overview: show the selected image full screen when it
+    /// is loaded, else open the selection in the browser. In full screen,
+    /// `Enter` returns to the overview.
+    pub(crate) fn overview_activate(&mut self) {
+        if self.pr_overview.fullscreen {
+            self.pr_overview.fullscreen = false;
+            return;
+        }
+        match self.overview_selected_media() {
+            Some(media) if self.overview_image_loaded(&media.url) => {
+                self.pr_overview.fullscreen = true;
+            }
+            _ => self.overview_open_selected(),
+        }
+    }
+
+    /// `q`/`Esc` in the overview: leave full screen first, then the overview.
+    pub(crate) fn overview_back(&mut self) {
+        if self.pr_overview.fullscreen {
+            self.pr_overview.fullscreen = false;
+        } else {
+            self.close_pr_overview();
+        }
     }
 
     /// Open the selected overview media in the browser.

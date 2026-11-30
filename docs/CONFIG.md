@@ -53,6 +53,7 @@ export_legend = true # superseded by [export].legend
 relative_line_numbers = false
 word_diff = true
 render_markdown = true
+image_protocol = "auto"
 cursor_line = true
 search_highlight = true
 transparent_background = true
@@ -143,6 +144,7 @@ count = true
 | `relative_line_numbers`    | `false`      | Show gutter numbers as rendered-row distances from the cursor; the cursor line keeps its own line number. Toggle with `:set relativenumber!`.              |
 | `word_diff`                | `true`       | Pair each changed line's old and new versions and give the words that differ a stronger background. Lines rewritten past recognition stay unemphasized. Toggle with `:set worddiff!`. |
 | `render_markdown`          | `true`       | Show the PR description and PR conversation comments as rendered markdown: headings, bullets, task boxes, bordered tables, and `[image: …]` placeholders. `false` shows the colored source. Toggle with `<leader>m` or `:set markdown!`. |
+| `image_protocol`           | `auto`       | How the PR overview (`<leader>o`) draws images: `auto` asks the terminal the first time the overview opens and keeps the `[image: …]` placeholders when it finds no graphics protocol; `kitty`, `iterm2` or `sixel` force one; `halfblocks` draws coarse colored blocks in any terminal; `none` never downloads or draws images. Images are downloaded only when the overview opens, only on GitHub, at most 10 MB each, and kept in memory for the session. Under tmux, `auto` and the forced protocols turn on the pane's `allow-passthrough` option so the image reaches the outer terminal. |
 | `cursor_line`              | `true`       | Highlight the current cursor line and visual selection.                                                                                                    |
 | `search_highlight`         | `true`       | Highlight `/` search matches in the diff view. Clear at runtime with `Esc`; `n` / `N` re-enable.                                                           |
 | `transparent_background`   | `true`       | Let the terminal background show through panels. `false` paints the theme's `panel_bg`.                                                                    |
