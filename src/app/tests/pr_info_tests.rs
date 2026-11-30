@@ -245,7 +245,7 @@ fn should_walk_from_overview_to_first_file_with_next_file() {
 #[test]
 fn should_build_pr_info_panel_lines() {
     let lines =
-        crate::ui::pr_info_panel::build_pr_info_lines(&sample_pr_info(), 80, &Theme::dark());
+        crate::ui::pr_info_panel::build_pr_info_lines(&sample_pr_info(), 80, &Theme::dark(), true);
     let rendered: String = lines
         .iter()
         .map(|line| {
@@ -535,4 +535,96 @@ fn should_reuse_pr_info_rows_until_width_metadata_or_theme_changes() {
     assert_eq!(pr_info_display_lines(&app).len(), 1, "reviewed collapses");
     app.session.pr_description_reviewed = false;
     assert!(pr_info_display_lines(&app).len() > 1, "expands again");
+}
+
+fn markdown_app() -> App {
+    let mut app = build_pr_app();
+    let mut info = sample_pr_info();
+    info.details.body = "## Summary\n\n- first point\n- [x] tested".to_string();
+    info.issue_comments[0].body = "### Looks good\n\n* nit: rename `x`".to_string();
+    app.pr_info = Some(info);
+    app.diff_state.viewport_width = 80;
+    app.rebuild_annotations();
+    app
+}
+
+fn issue_comment_annotation_count(app: &App) -> usize {
+    app.line_annotations
+        .iter()
+        .filter(|line| matches!(line, crate::app::AnnotatedLine::IssueComment { .. }))
+        .count()
+}
+
+#[test]
+fn should_render_description_and_comments_by_default_and_show_raw_when_toggled() {
+    let mut app = markdown_app();
+    let screen = draw_full(&mut app);
+    assert!(screen.contains("• first point"), "{screen}");
+    assert!(screen.contains("☑ tested"), "{screen}");
+    assert!(screen.contains("• nit: rename x"), "{screen}");
+    assert!(!screen.contains("## Summary"), "{screen}");
+    assert!(!screen.contains("### Looks good"), "{screen}");
+
+    app.set_markdown_rendered(false);
+    let screen = draw_full(&mut app);
+    assert!(screen.contains("## Summary"), "{screen}");
+    assert!(screen.contains("- [x] tested"), "{screen}");
+    assert!(screen.contains("### Looks good"), "{screen}");
+    assert!(screen.contains("* nit: rename `x`"), "{screen}");
+}
+
+#[test]
+fn should_keep_annotations_in_sync_with_rows_in_both_markdown_modes() {
+    let mut app = markdown_app();
+    for rendered in [true, false, true] {
+        app.set_markdown_rendered(rendered);
+
+        let mut lines = Vec::new();
+        let mut line_idx = 0usize;
+        crate::ui::pr_info_panel::append_pr_info_section(
+            &app,
+            &mut lines,
+            &mut line_idx,
+            usize::MAX,
+        );
+        assert_eq!(
+            pr_info_annotation_count(&app),
+            lines.len(),
+            "rendered={rendered}"
+        );
+
+        let width = app.diff_state.viewport_width;
+        let mut comment_lines = Vec::new();
+        let mut idx = 0usize;
+        crate::ui::pr_info_panel::append_issue_comments_section(
+            &app,
+            &mut comment_lines,
+            &mut idx,
+            usize::MAX,
+            width - 1,
+            (0, usize::MAX),
+        );
+        // The section starts with its header row.
+        assert_eq!(
+            issue_comment_annotation_count(&app) + 1,
+            comment_lines.len(),
+            "rendered={rendered}"
+        );
+        assert_eq!(
+            crate::ui::pr_info_panel::issue_comments_render_height(&app),
+            comment_lines.len(),
+            "rendered={rendered}"
+        );
+    }
+}
+
+#[test]
+fn should_rebuild_cached_pr_info_rows_when_markdown_mode_changes() {
+    use crate::ui::pr_info_panel::pr_info_display_lines;
+    use std::sync::Arc;
+
+    let mut app = markdown_app();
+    let rendered = pr_info_display_lines(&app);
+    app.set_markdown_rendered(false);
+    assert!(!Arc::ptr_eq(&rendered, &pr_info_display_lines(&app)));
 }

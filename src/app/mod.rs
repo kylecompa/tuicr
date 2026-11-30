@@ -1294,6 +1294,9 @@ pub struct App {
     /// Emphasize the changed words of paired deletion/addition lines.
     /// Config `word_diff`, toggled with `:set worddiff!`.
     pub word_diff: bool,
+    /// Draw PR descriptions and PR comments as rendered markdown rather than
+    /// coloured source. Config `render_markdown`, toggled with `<leader>m`.
+    pub markdown_rendered: bool,
     pub wrap_style: WrapStyle,
     /// Which side the cursor targets in side-by-side view (old/left vs
     /// new/right). Drives the `▶` caret placement and the side a new line

@@ -90,6 +90,16 @@ impl App {
         self.set_message(format!("Word diff: {status}"));
     }
 
+    /// Draw PR descriptions and PR comments rendered (`true`) or as raw
+    /// markdown source. Row counts change, so annotations are rebuilt.
+    pub fn set_markdown_rendered(&mut self, rendered: bool) {
+        self.markdown_rendered = rendered;
+        self.pr_info_rows_cache.replace(None);
+        self.rebuild_annotations();
+        let status = if rendered { "rendered" } else { "raw" };
+        self.set_message(format!("Markdown: {status}"));
+    }
+
     /// Visible hunks are those in the viewport plus and minus one screen
     pub(crate) fn visible_hunk_indices(&self, max_rows: usize) -> Vec<(usize, usize)> {
         let height = max_rows.max(1);

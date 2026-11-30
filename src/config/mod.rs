@@ -272,6 +272,9 @@ pub struct AppConfig {
     pub relative_line_numbers: Option<bool>,
     /// Emphasize the changed words of paired deletion/addition lines.
     pub word_diff: Option<bool>,
+    /// Draw PR descriptions and PR comments as rendered markdown (default)
+    /// rather than coloured source. Toggled with `<leader>m`.
+    pub render_markdown: Option<bool>,
     pub export_legend: Option<bool>,
     pub cursor_line: Option<bool>,
     pub search_highlight: Option<bool>,
@@ -379,6 +382,7 @@ const KNOWN_KEYS: &[&str] = &[
     "wrap_style",
     "relative_line_numbers",
     "word_diff",
+    "render_markdown",
     "export_legend",
     "cursor_line",
     "search_highlight",
@@ -807,6 +811,7 @@ fn load_config_from_path(path: &Path) -> Result<ConfigLoadOutcome> {
         ),
         relative_line_numbers: read_bool(table, "relative_line_numbers", &mut warnings),
         word_diff: read_bool(table, "word_diff", &mut warnings),
+        render_markdown: read_bool(table, "render_markdown", &mut warnings),
         commit_order: read_enum(
             table,
             "commit_order",
@@ -1648,6 +1653,16 @@ mod tests {
         let outcome = parse_config("word_diff = false\n");
         assert_eq!(
             outcome.config.as_ref().and_then(|cfg| cfg.word_diff),
+            Some(false)
+        );
+        assert!(outcome.warnings.is_empty());
+    }
+
+    #[test]
+    fn should_parse_render_markdown() {
+        let outcome = parse_config("render_markdown = false\n");
+        assert_eq!(
+            outcome.config.as_ref().and_then(|cfg| cfg.render_markdown),
             Some(false)
         );
         assert!(outcome.warnings.is_empty());

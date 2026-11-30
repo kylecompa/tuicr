@@ -167,6 +167,7 @@ impl App {
             }
             for (comment_idx, comment) in info.issue_comments.iter().enumerate() {
                 let comment_lines = crate::ui::pr_info_panel::issue_comment_display_lines(
+                    self,
                     comment,
                     self.diff_state.viewport_width,
                 );

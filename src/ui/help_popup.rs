@@ -333,6 +333,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                format!("  {leader}m        "),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Show PR markdown rendered or raw (also `:set markdown!`)"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 "  h/l       ",
                 Style::default().add_modifier(Modifier::BOLD),
             ),
@@ -1079,6 +1086,20 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
                 Style::default().add_modifier(Modifier::BOLD),
             ),
             Span::raw("  Disable word-level emphasis of changed words"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :set markdown[!]",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("  Render/toggle PR description and comment markdown"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :set nomarkdown",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("  Show PR description and comment markdown as raw source"),
         ]),
         Line::from(vec![
             Span::styled(

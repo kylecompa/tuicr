@@ -541,6 +541,7 @@ impl App {
             diff_view_mode: DiffViewMode::Unified,
             relative_line_numbers: false,
             word_diff: true,
+            markdown_rendered: true,
             wrap_style: WrapStyle::default(),
             cursor_side: LineSide::New,
             clipboard_override: None,

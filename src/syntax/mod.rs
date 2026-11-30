@@ -1,4 +1,4 @@
-mod cmark;
+pub(crate) mod cmark;
 
 use ratatui::style::{Color, Modifier, Style};
 use std::path::Path;
@@ -281,6 +281,12 @@ impl SyntaxHighlighter {
     /// syntect for their contents.
     pub(crate) fn highlight_markdown_body(&self, content: &str) -> HighlightedLines {
         cmark::highlight(self, content)
+    }
+
+    /// Markdown construct colours, shared by the raw highlighter and the
+    /// rendered view (`ui::markdown`).
+    pub(crate) fn markdown_palette(&self) -> &cmark::MarkdownPalette {
+        &self.markdown_palette
     }
 
     /// Run syntect line-by-line against a resolved syntax, converting to

@@ -52,25 +52,29 @@ pub fn pr_info_display_lines(app: &App) -> Arc<Vec<Line<'static>>> {
         return Arc::new(vec![build_collapsed_pr_info_line(info, &app.theme)]);
     }
     let width = pr_info_content_width(app.diff_state.viewport_width);
+    let rendered = app.markdown_rendered;
     let mut cache = app.pr_info_rows_cache.borrow_mut();
     if let Some(hit) = cache
         .as_ref()
-        .filter(|hit| hit.width == width && hit.info == *info)
+        .filter(|hit| hit.width == width && hit.rendered == rendered && hit.info == *info)
     {
         return Arc::clone(&hit.rows);
     }
-    let rows = Arc::new(build_pr_info_lines(info, width, &app.theme));
+    let rows = Arc::new(build_pr_info_lines(info, width, &app.theme, rendered));
     *cache = Some(PrInfoRowsCache {
         width,
+        rendered,
         info: info.clone(),
         rows: Arc::clone(&rows),
     });
     rows
 }
 
-/// Memoised output of `pr_info_display_lines`, keyed on width and PR metadata.
+/// Memoised output of `pr_info_display_lines`, keyed on width, markdown mode
+/// and PR metadata.
 pub(crate) struct PrInfoRowsCache {
     width: usize,
+    rendered: bool,
     info: PullRequestInfo,
     rows: Arc<Vec<Line<'static>>>,
 }
@@ -94,7 +98,7 @@ pub fn issue_comments_render_height(app: &App) -> usize {
     let mut height = if app.is_single_file_view { 0 } else { 1 };
     let width = app.diff_state.viewport_width.max(1);
     for comment in &info.issue_comments {
-        height += issue_comment_display_lines(comment, width);
+        height += issue_comment_display_lines(app, comment, width);
     }
     height
 }
@@ -169,14 +173,18 @@ pub fn append_issue_comments_section(
         // Derive the row count from the width the box is actually formatted at
         // — `content_width` is the viewport minus the indicator column, which is
         // exactly the offset `issue_comment_display_lines` expects.
-        let rows = issue_comment_display_lines(comment, content_width.saturating_add(1));
+        let rows = issue_comment_display_lines(app, comment, content_width.saturating_add(1));
         if !crate::ui::diff_view::comment_box_visible(*line_idx, rows, visible) {
             crate::ui::diff_view::skip_comment_box(lines, line_idx, rows);
             continue;
         }
-        for mut comment_line in
-            format_issue_comment_lines(&app.theme, comment, content_width, &presentation)
-        {
+        for mut comment_line in format_issue_comment_lines(
+            &app.theme,
+            comment,
+            content_width,
+            &presentation,
+            app.markdown_rendered,
+        ) {
             let indicator = cursor_indicator(*line_idx, current_line_idx);
             comment_line.spans.insert(
                 0,
@@ -188,10 +196,13 @@ pub fn append_issue_comments_section(
     }
 }
 
+/// `rendered` draws the description as rendered markdown; otherwise it shows
+/// the coloured source.
 pub fn build_pr_info_lines(
     info: &PullRequestInfo,
     width: usize,
     theme: &Theme,
+    rendered: bool,
 ) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let content_width = width.max(1);
@@ -208,10 +219,11 @@ pub fn build_pr_info_lines(
     } else {
         details.body.clone()
     };
-    lines.extend(comment_panel::markdown_body_lines(
+    lines.extend(crate::ui::markdown::body_lines(
         theme,
         &body,
         content_width,
+        rendered,
     ));
 
     push_blank(&mut lines);
@@ -307,11 +319,18 @@ pub fn build_pr_info_lines(
     lines
 }
 
+/// Rows the comment box occupies at `viewport_width` (the box itself is
+/// formatted one column narrower, after the cursor indicator).
 pub fn issue_comment_display_lines(
+    app: &App,
     comment: &PullRequestIssueComment,
     viewport_width: usize,
 ) -> usize {
-    comment_panel::comment_box_rows(&comment.body, viewport_width)
+    if !app.markdown_rendered {
+        return comment_panel::comment_box_rows(&comment.body, viewport_width);
+    }
+    let body_width = comment_panel::comment_body_width(viewport_width.saturating_sub(1));
+    2 + crate::ui::markdown::render(&app.theme, &comment.body, body_width).len()
 }
 
 fn format_issue_comment_lines(
@@ -319,11 +338,18 @@ fn format_issue_comment_lines(
     comment: &PullRequestIssueComment,
     width: usize,
     presentation: &CommentTypePresentation,
+    rendered: bool,
 ) -> Vec<Line<'static>> {
-    comment_panel::format_comment_lines(
+    let body = crate::ui::markdown::body_lines(
+        theme,
+        &comment.body,
+        comment_panel::comment_body_width(width),
+        rendered,
+    );
+    comment_panel::format_comment_box(
         theme,
         presentation.clone(),
-        &comment.body,
+        body,
         None,
         width,
         comment.author.as_deref(),
@@ -508,7 +534,7 @@ mod tests {
 
     #[test]
     fn should_build_title_and_status_sections() {
-        let lines = build_pr_info_lines(&sample_info(), 80, &Theme::dark());
+        let lines = build_pr_info_lines(&sample_info(), 80, &Theme::dark(), true);
         let rendered = lines
             .iter()
             .map(|line| {
@@ -537,7 +563,7 @@ mod tests {
         let mut info = sample_info();
         info.checks[0].name = "build and test linux".to_string();
         info.checks[0].url = None;
-        let lines = build_pr_info_lines(&info, 20, &Theme::dark());
+        let lines = build_pr_info_lines(&info, 20, &Theme::dark(), true);
         let check = lines
             .iter()
             .map(|line| {
@@ -558,10 +584,10 @@ mod tests {
     }
 
     #[test]
-    fn should_render_pr_description_markdown() {
+    fn should_highlight_raw_pr_description_markdown() {
         let mut info = sample_info();
         info.details.body = "plain `code` plain".to_string();
-        let lines = build_pr_info_lines(&info, 80, &Theme::dark());
+        let lines = build_pr_info_lines(&info, 80, &Theme::dark(), false);
         let description = &lines[1];
 
         assert_eq!(
@@ -578,7 +604,7 @@ mod tests {
         );
 
         info.details.body = "plain description".to_string();
-        let lines = build_pr_info_lines(&info, 80, &Theme::dark());
+        let lines = build_pr_info_lines(&info, 80, &Theme::dark(), false);
         let description = &lines[1];
 
         assert_eq!(

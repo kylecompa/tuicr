@@ -570,6 +570,28 @@ pub fn format_comment_lines(
     width: usize,
     author: Option<&str>,
 ) -> Vec<Line<'static>> {
+    let body_lines = markdown_body_lines(theme, content, comment_body_width(width));
+    format_comment_box(theme, comment_type, body_lines, line_range, width, author)
+}
+
+/// Columns a comment box of total `width` leaves for its pre-wrapped body.
+/// `"    │  "` is the per-line content prefix; two more columns stay free:
+/// one so ratatui never wraps an exact-fit line, and one so the terminal
+/// cursor at end-of-segment stays clear of the border.
+pub(crate) fn comment_body_width(width: usize) -> usize {
+    width.saturating_sub(BORDER_PREFIX_WIDTH + 2)
+}
+
+/// `format_comment_lines` around body lines the caller already built at
+/// `comment_body_width(width)` (for example rendered markdown).
+pub(crate) fn format_comment_box(
+    theme: &Theme,
+    comment_type: CommentTypePresentation,
+    mut body_lines: Vec<Line<'static>>,
+    line_range: Option<LineRange>,
+    width: usize,
+    author: Option<&str>,
+) -> Vec<Line<'static>> {
     let type_style = styles::comment_type_style(theme, comment_type.color);
     let border_style = match author {
         Some(name) => Style::default()
@@ -594,11 +616,6 @@ pub fn format_comment_lines(
         None => String::new(),
     };
 
-    // "    │  " is the per-line content prefix; everything past that is content.
-    // Subtract two extra: one so ratatui never wraps an exact-fit line, and
-    // one so the terminal cursor at end-of-segment stays clear of the border.
-    let content_area = width.saturating_sub(BORDER_PREFIX_WIDTH + 2);
-
     let mut result = Vec::new();
 
     let top_corner = if line_range.is_some() { '├' } else { '╭' };
@@ -615,8 +632,7 @@ pub fn format_comment_lines(
         Span::styled("─".repeat(top_fill), border_style),
     ]));
 
-    // Content lines — markdown-highlighted, pre-wrapped at content_area.
-    let mut body_lines = markdown_body_lines(theme, content, content_area);
+    // Content lines, pre-wrapped by the caller.
     for line in &mut body_lines {
         line.spans
             .insert(0, Span::styled(BORDER_PREFIX, border_style));

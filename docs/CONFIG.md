@@ -52,6 +52,7 @@ wrap_style = "flow"
 export_legend = true # superseded by [export].legend
 relative_line_numbers = false
 word_diff = true
+render_markdown = true
 cursor_line = true
 search_highlight = true
 transparent_background = true
@@ -141,6 +142,7 @@ count = true
 | `wrap_style`               | `flow`       | Where wrapped unified diff rows continue: `flow` wraps from the left edge, `gutter` keeps wrapped content after the line-number gutter, leaving continuation rows without a line number or change bar. |
 | `relative_line_numbers`    | `false`      | Show gutter numbers as rendered-row distances from the cursor; the cursor line keeps its own line number. Toggle with `:set relativenumber!`.              |
 | `word_diff`                | `true`       | Pair each changed line's old and new versions and give the words that differ a stronger background. Lines rewritten past recognition stay unemphasized. Toggle with `:set worddiff!`. |
+| `render_markdown`          | `true`       | Show the PR description and PR conversation comments as rendered markdown: headings, bullets, task boxes, bordered tables, and `[image: …]` placeholders. `false` shows the colored source. Toggle with `<leader>m` or `:set markdown!`. |
 | `cursor_line`              | `true`       | Highlight the current cursor line and visual selection.                                                                                                    |
 | `search_highlight`         | `true`       | Highlight `/` search matches in the diff view. Clear at runtime with `Esc`; `n` / `N` re-enable.                                                           |
 | `transparent_background`   | `true`       | Let the terminal background show through panels. `false` paints the theme's `panel_bg`.                                                                    |

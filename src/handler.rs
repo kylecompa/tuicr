@@ -67,6 +67,9 @@ const COMMAND_SPECS: &[CommandSpec] = &[
         &["set relativenumber!"],
         CommandKind::ToggleRelativeLineNumbers,
     ),
+    CommandSpec::new(&["set markdown"], CommandKind::SetMarkdown(true)),
+    CommandSpec::new(&["set nomarkdown"], CommandKind::SetMarkdown(false)),
+    CommandSpec::new(&["set markdown!"], CommandKind::ToggleMarkdown),
     CommandSpec::new(&["set worddiff"], CommandKind::SetWordDiff(true)),
     CommandSpec::new(&["set noworddiff"], CommandKind::SetWordDiff(false)),
     CommandSpec::new(&["set worddiff!"], CommandKind::ToggleWordDiff),
@@ -178,6 +181,8 @@ enum CommandKind {
     ToggleRelativeLineNumbers,
     SetWordDiff(bool),
     ToggleWordDiff,
+    SetMarkdown(bool),
+    ToggleMarkdown,
     ToggleVim,
     SetVim(bool),
     SetCommitsVisible(bool),
@@ -429,6 +434,10 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             }
             KeyCode::Char('n') => {
                 app.relative_line_numbers = !app.relative_line_numbers;
+                return false;
+            }
+            KeyCode::Char('m') => {
+                app.set_markdown_rendered(!app.markdown_rendered);
                 return false;
             }
             KeyCode::Char('p') => {
@@ -1616,6 +1625,14 @@ fn dispatch_command(app: &mut App, kind: CommandKind) -> CommandAfterDispatch {
             app.relative_line_numbers = !app.relative_line_numbers;
             CommandAfterDispatch::ExitCommandMode
         }
+        CommandKind::SetMarkdown(rendered) => {
+            app.set_markdown_rendered(rendered);
+            CommandAfterDispatch::ExitCommandMode
+        }
+        CommandKind::ToggleMarkdown => {
+            app.set_markdown_rendered(!app.markdown_rendered);
+            CommandAfterDispatch::ExitCommandMode
+        }
         CommandKind::SetWordDiff(enabled) => {
             app.set_word_diff(enabled);
             CommandAfterDispatch::ExitCommandMode
@@ -2791,6 +2808,22 @@ mod command_tests {
         assert_eq!(
             command_spec_for("set relativenumber!").map(|spec| spec.kind),
             Some(CommandKind::ToggleRelativeLineNumbers)
+        );
+    }
+
+    #[test]
+    fn parses_markdown_commands() {
+        assert_eq!(
+            command_spec_for("set markdown").map(|spec| spec.kind),
+            Some(CommandKind::SetMarkdown(true))
+        );
+        assert_eq!(
+            command_spec_for("set nomarkdown").map(|spec| spec.kind),
+            Some(CommandKind::SetMarkdown(false))
+        );
+        assert_eq!(
+            command_spec_for("set markdown!").map(|spec| spec.kind),
+            Some(CommandKind::ToggleMarkdown)
         );
     }
 

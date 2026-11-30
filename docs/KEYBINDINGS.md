@@ -163,6 +163,7 @@ considers files that pass the active filters.
 | `<leader>t` | Toggle the stack box of a `tuicr --stack` review (also `:set stack!`) |
 | `<leader>]` / `<leader>[` | Open the next stack entry (one row down, toward the base) / the previous one |
 | `<leader>n` | Toggle relative line numbers (also `:set relativenumber!`) |
+| `<leader>m` | Show the PR description and PR comments as rendered markdown or as raw source (also `:set markdown!`) |
 | `Enter` | Select file (when file list is focused) |
 
 ## Comment navigator
@@ -320,6 +321,8 @@ In command mode,
 | `:set relativenumber!` | Toggle relative rendered-row numbers |
 | `:set worddiff` / `:set noworddiff` | Enable / disable word-level emphasis of changed words |
 | `:set worddiff!` | Toggle word-level emphasis of changed words |
+| `:set markdown` / `:set nomarkdown` | Show the PR description and PR comments as rendered markdown / as raw source |
+| `:set markdown!` | Toggle between rendered and raw markdown |
 | `:set commits` | Show inline commit selector |
 | `:set nocommits` | Hide inline commit selector |
 | `:set commits!` | Toggle inline commit selector |
