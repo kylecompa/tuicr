@@ -340,6 +340,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                format!("  {leader}o        "),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Open the PR overview (Tab media · o open · q close)"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 "  h/l       ",
                 Style::default().add_modifier(Modifier::BOLD),
             ),
@@ -937,6 +944,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
                 Style::default().add_modifier(Modifier::BOLD),
             ),
             Span::raw("Open full details for the current error"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :overview ",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Open the full-screen PR overview (PR mode)"),
         ]),
         Line::from(vec![
             Span::styled(

@@ -6,11 +6,12 @@ import os
 import re
 import shutil
 import stat
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import repos
-from .core import TIMEOUT
+from .core import TIMEOUT, Failure
 from .tui import Tui
 from .waits import wait_file
 
@@ -58,6 +59,37 @@ class FakeClipboard:
     def text(self, timeout: float = TIMEOUT) -> str:
         """Wait for, then return, what the fake clipboard received."""
         return wait_file(self.path, timeout).read_text()
+
+
+class FakeOpener:
+    """`open` (macOS) and `xdg-open` (Linux) that append each URL they get to a file, first on the child's PATH, so a
+    scenario neither launches a browser nor depends on one. Create it BEFORE starting tuicr; `urls()` waits for the
+    first call and returns every URL received, one per call."""
+
+    def __init__(self, s: Scenario, name: str | None = None) -> None:
+        d = s.path_of(name or s.name)
+        self.path = d / "opened.txt"
+        bindir = d / "openbin"
+        bindir.mkdir(parents=True, exist_ok=True)
+        if self.path.exists():
+            self.path.unlink()
+        for b in ("open", "xdg-open"):
+            f = bindir / b
+            f.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" >> "{self.path}"\n')
+            f.chmod(f.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        s.pre_path.insert(0, str(bindir))
+
+    def urls(self, count: int = 1, timeout: float = TIMEOUT) -> list[str]:
+        """Wait until at least `count` URLs were opened, then return them in order."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.path.exists():
+                lines = self.path.read_text().splitlines()
+                if len(lines) >= count:
+                    return lines
+            time.sleep(0.05)
+        got = self.path.read_text().splitlines() if self.path.exists() else []
+        raise Failure(f"expected {count} opened URL(s) within {timeout:g}s, got {got}")
 
 
 class GitCalls:

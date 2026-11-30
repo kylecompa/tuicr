@@ -11,6 +11,7 @@ pub mod help_popup;
 pub mod inline_commit_selector;
 pub(crate) mod markdown;
 pub mod pr_info_panel;
+pub(crate) mod pr_overview;
 pub mod row_height;
 pub mod selector;
 pub mod stack_box;

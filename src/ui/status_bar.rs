@@ -350,6 +350,7 @@ pub fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
             InputMode::ThemePicker => " THEME ".to_string(),
             InputMode::FilePicker => " FILES ".to_string(),
             InputMode::StackPicker => " STACK ".to_string(),
+            InputMode::PrOverview => " OVERVIEW ".to_string(),
         };
 
         let mode_span = Span::styled(mode_str, styles::mode_style(theme));
@@ -416,6 +417,9 @@ pub fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
                 InputMode::StackPicker => {
                     Cow::Borrowed("   j/k move \u{00b7} \u{21b5} open entry \u{00b7} esc cancel")
                 }
+                InputMode::PrOverview => Cow::Borrowed(
+                    "   j/k scroll \u{00b7} tab media \u{00b7} o open \u{00b7} q/esc close",
+                ),
             }
         };
         let hints_span = Span::styled(hints, Style::default().fg(theme.fg_secondary));

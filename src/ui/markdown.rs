@@ -3,14 +3,20 @@
 //! The raw view (`comment_panel::markdown_body_lines`) keeps the source text
 //! and only colours it. This module draws the document instead: headings lose
 //! their `#`, list items get bullets, task items get check boxes, tables get
-//! borders, and images become `[image: alt]` placeholders. `App::markdown_rendered`
-//! picks between the two.
+//! borders, and images and videos become `[image: alt]` / `[video: name]`
+//! placeholders. `App::markdown_rendered` picks between the two. The renderer
+//! also reports which row each placeholder landed on (`RenderedBody::media`),
+//! so a key on that row can open the media.
 //!
 //! Prose is word-wrapped to `width`. Fenced code and table rows are never
 //! wrapped: the diff view's horizontal scroll reaches what does not fit.
 //!
-//! HTML is not rendered. The only tags it understands are `<img>` (an image
-//! placeholder), `<details>`/`<summary>` (dropped, so the content shows
+//! A paragraph that is only a video URL (a `.mp4`/`.mov`/`.webm`/`.m4v` file,
+//! or a bare `github.com/user-attachments/assets/…` link, which is how GitHub
+//! embeds uploaded videos) is a video.
+//!
+//! HTML is not rendered. The only tags it understands are `<img>` and
+//! `<video>` (placeholders), `<details>`/`<summary>` (dropped, so the content shows
 //! expanded), `<br>` (a line break) and comments (hidden, as on GitHub). Any
 //! other tag stays as raw text.
 
@@ -27,13 +33,98 @@ use crate::vcs::tabify;
 
 type Run = (Style, String);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MediaKind {
+    Image,
+    Video,
+}
+
+/// An image or video a markdown body shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MediaRef {
+    pub(crate) kind: MediaKind,
+    /// Alt text, or the URL's last path segment when there is none.
+    pub(crate) label: String,
+    pub(crate) url: String,
+}
+
+impl MediaRef {
+    fn new(kind: MediaKind, label: &str, url: &str) -> Self {
+        let label = label.trim();
+        let label = if label.is_empty() {
+            url.split(['?', '#'])
+                .next()
+                .unwrap_or(url)
+                .rsplit('/')
+                .find(|s| !s.is_empty())
+                .unwrap_or(match kind {
+                    MediaKind::Image => "image",
+                    MediaKind::Video => "video",
+                })
+        } else {
+            label
+        };
+        Self {
+            kind,
+            label: label.to_string(),
+            url: url.to_string(),
+        }
+    }
+
+    /// `image` or `video`.
+    pub(crate) fn noun(&self) -> &'static str {
+        match self.kind {
+            MediaKind::Image => "image",
+            MediaKind::Video => "video",
+        }
+    }
+
+    /// The text drawn in place of the media: `[image: alt]`.
+    pub(crate) fn placeholder(&self) -> String {
+        format!("[{}: {}]", self.noun(), self.label)
+    }
+}
+
+/// Rendered lines plus the row (index into `lines`) of every media
+/// placeholder, in document order.
+pub(crate) struct RenderedBody {
+    pub(crate) lines: Vec<Line<'static>>,
+    pub(crate) media: Vec<(usize, MediaRef)>,
+}
+
 /// Render `body` as styled lines no wider than `width` (prose only; code and
 /// tables keep their natural width). Always returns at least one line.
 pub(crate) fn render(theme: &Theme, body: &str, width: usize) -> Vec<Line<'static>> {
-    let hl = theme.syntax_highlighter();
+    render_with_media(theme, body, width).lines
+}
+
+/// `render`, and where each media placeholder landed.
+pub(crate) fn render_with_media(theme: &Theme, body: &str, width: usize) -> RenderedBody {
+    render_with(theme.syntax_highlighter(), body, width)
+}
+
+fn render_with(hl: &SyntaxHighlighter, body: &str, width: usize) -> RenderedBody {
     let mut renderer = Renderer::new(hl, width.max(1));
     renderer.run(body);
     renderer.finish()
+}
+
+/// A URL that names a video: a video file, or a GitHub attachment link (GitHub
+/// embeds uploaded images as `<img>` or `![]()`, and uploaded videos as the
+/// bare link).
+fn is_video_url(url: &str) -> bool {
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    if !(path.starts_with("https://") || path.starts_with("http://")) {
+        return false;
+    }
+    [".mp4", ".mov", ".webm", ".m4v"]
+        .iter()
+        .any(|ext| path.ends_with(ext))
+        || path.starts_with("https://github.com/user-attachments/assets/")
 }
 
 /// A markdown body as display lines: rendered, or the coloured source
@@ -51,18 +142,6 @@ pub(crate) fn body_lines(
     }
 }
 
-/// Placeholder text drawn in place of an image. `alt` falls back to the last
-/// path segment of `url` when it is empty.
-pub(crate) fn image_placeholder(alt: &str, url: &str) -> String {
-    let alt = alt.trim();
-    let name = if alt.is_empty() {
-        url.rsplit('/').find(|s| !s.is_empty()).unwrap_or("image")
-    } else {
-        alt
-    };
-    format!("[image: {name}]")
-}
-
 struct ListLevel {
     /// Next number for an ordered list, `None` for bullets.
     next: Option<u64>,
@@ -74,6 +153,8 @@ struct Table {
     rows: Vec<Vec<Vec<Run>>>,
     row: Vec<Vec<Run>>,
     header_rows: usize,
+    /// Media in the table, keyed by table row index.
+    media: Vec<(usize, MediaRef)>,
 }
 
 struct Renderer<'a> {
@@ -96,6 +177,10 @@ struct Renderer<'a> {
     image: Option<(String, String)>,
     /// Source of the HTML block being read.
     html_block: Option<String>,
+    /// Media placed so far: output row and reference.
+    media: Vec<(usize, MediaRef)>,
+    /// Media in `runs` not yet flushed: byte offset into the runs' text.
+    pending_media: Vec<(usize, MediaRef)>,
 }
 
 impl<'a> Renderer<'a> {
@@ -116,7 +201,17 @@ impl<'a> Renderer<'a> {
             table: None,
             image: None,
             html_block: None,
+            media: Vec::new(),
+            pending_media: Vec::new(),
         }
+    }
+
+    /// Append a media placeholder to the inline buffer and remember where.
+    fn push_media(&mut self, media: MediaRef) {
+        let offset = self.runs.iter().map(|(_, t)| t.len()).sum();
+        let style = self.style().patch(self.palette.link);
+        self.runs.push((style, media.placeholder()));
+        self.pending_media.push((offset, media));
     }
 
     fn style(&self) -> Style {
@@ -188,8 +283,7 @@ impl<'a> Renderer<'a> {
                 if let Some(block) = self.html_block.as_mut() {
                     block.push_str(&html);
                 } else {
-                    let runs = self.html_runs(&html);
-                    self.runs.extend(runs);
+                    self.push_html(&html);
                 }
             }
             Event::FootnoteReference(name) => {
@@ -265,10 +359,14 @@ impl<'a> Renderer<'a> {
                     rows: Vec::new(),
                     row: Vec::new(),
                     header_rows: 0,
+                    media: Vec::new(),
                 });
             }
             Tag::TableHead | Tag::TableRow => {}
-            Tag::TableCell => self.runs.clear(),
+            Tag::TableCell => {
+                self.runs.clear();
+                self.pending_media.clear();
+            }
             Tag::Emphasis => self.push_style(palette.italic.add_modifier(Modifier::ITALIC)),
             Tag::Strong => self.push_style(palette.bold.add_modifier(Modifier::BOLD)),
             Tag::Strikethrough => {
@@ -285,6 +383,7 @@ impl<'a> Renderer<'a> {
     fn end(&mut self, tag: TagEnd) {
         match tag {
             TagEnd::Paragraph => {
+                self.promote_video_link();
                 self.flush();
                 self.pending_blank = true;
             }
@@ -322,7 +421,10 @@ impl<'a> Renderer<'a> {
             }
             TagEnd::TableCell => {
                 let cell = std::mem::take(&mut self.runs);
+                let media = std::mem::take(&mut self.pending_media);
                 if let Some(table) = self.table.as_mut() {
+                    let row = table.rows.len();
+                    table.media.extend(media.into_iter().map(|(_, m)| (row, m)));
                     table.row.push(cell);
                 }
             }
@@ -346,8 +448,7 @@ impl<'a> Renderer<'a> {
             }
             TagEnd::Image => {
                 if let Some((alt, url)) = self.image.take() {
-                    let style = self.style().patch(self.palette.link);
-                    self.push_text(&image_placeholder(&alt, &url), style);
+                    self.push_media(MediaRef::new(MediaKind::Image, &alt, &url));
                 }
             }
             _ => {}
@@ -414,21 +515,63 @@ impl<'a> Renderer<'a> {
         self.out.push(Line::from(spans));
     }
 
+    /// A paragraph that is only a video URL becomes a video placeholder.
+    fn promote_video_link(&mut self) {
+        if !self.pending_media.is_empty() {
+            return;
+        }
+        let text: String = self.runs.iter().map(|(_, t)| t.as_str()).collect();
+        let url = text.trim();
+        if !url.is_empty() && !url.contains(char::is_whitespace) && is_video_url(url) {
+            let media = MediaRef::new(MediaKind::Video, "", url);
+            self.runs.clear();
+            self.push_media(media);
+        }
+    }
+
     /// Word-wrap the buffered inline runs and emit them as lines.
     fn flush(&mut self) {
+        self.flush_lines(false);
+    }
+
+    /// `flush`; with `separate`, every non-blank line of the buffer is its own
+    /// block (blank lines between them, blank lines in the source dropped).
+    fn flush_lines(&mut self, separate: bool) {
+        let media = std::mem::take(&mut self.pending_media);
         if self.runs.iter().all(|(_, t)| t.trim().is_empty()) {
             self.runs.clear();
             return;
         }
-        self.begin_block();
+        if !separate {
+            self.begin_block();
+        }
         let runs = std::mem::take(&mut self.runs);
+        let text: String = runs.iter().map(|(_, t)| t.as_str()).collect();
         let avail = self.width.saturating_sub(self.prefix_width()).max(1);
-        for logical in split_hard_breaks(runs) {
-            let text: String = logical.iter().map(|(_, t)| t.as_str()).collect();
-            for range in word_wrap(&text, avail) {
-                let line = slice_runs(&logical, range);
-                self.emit(line);
+        let mut base = 0usize;
+        for logical in text.split('\n') {
+            let next_base = base + logical.len() + 1;
+            if separate {
+                if logical.trim().is_empty() {
+                    base = next_base;
+                    continue;
+                }
+                self.begin_block();
             }
+            for range in word_wrap(logical, avail) {
+                let range = base + range.start..base + range.end;
+                let row = self.out.len();
+                for (offset, item) in &media {
+                    if range.contains(offset) {
+                        self.media.push((row, item.clone()));
+                    }
+                }
+                self.emit(slice_runs(&runs, range));
+            }
+            if separate {
+                self.pending_blank = true;
+            }
+            base = next_base;
         }
     }
 
@@ -478,6 +621,10 @@ impl<'a> Renderer<'a> {
                 self.emit(rule("├", "┼", "┤"));
             }
             let header = row_idx < table.header_rows;
+            let out_row = self.out.len();
+            for (_, item) in table.media.iter().filter(|(r, _)| *r == row_idx) {
+                self.media.push((out_row, item.clone()));
+            }
             let mut line: Vec<Run> = vec![(border, "│".to_string())];
             for (idx, width) in widths.iter().enumerate() {
                 let cell = row.get(idx).cloned().unwrap_or_default();
@@ -500,42 +647,19 @@ impl<'a> Renderer<'a> {
     }
 
     fn emit_html_block(&mut self, html: &str) {
-        let runs = self.html_runs(html);
-        let mut line: Vec<Run> = Vec::new();
-        let mut lines: Vec<Vec<Run>> = Vec::new();
-        for (style, text) in runs {
-            let mut parts = text.split('\n').peekable();
-            while let Some(part) = parts.next() {
-                if !part.is_empty() {
-                    line.push((style, part.to_string()));
-                }
-                if parts.peek().is_some() {
-                    lines.push(std::mem::take(&mut line));
-                }
-            }
-        }
-        lines.push(line);
-        for line in lines {
-            if line.iter().all(|(_, t)| t.trim().is_empty()) {
-                continue;
-            }
-            self.runs = line;
-            self.flush();
-            self.pending_blank = true;
-        }
+        self.push_html(html);
+        self.flush_lines(true);
     }
 
-    /// Turn HTML source into runs: comments vanish, `<img>` becomes a
-    /// placeholder, `<details>`/`<summary>` vanish, `<br>` breaks the line,
-    /// and anything else stays verbatim.
-    fn html_runs(&self, html: &str) -> Vec<Run> {
+    /// Append HTML source to the inline buffer: comments vanish, `<img>` and
+    /// `<video>` become placeholders, `<details>`/`<summary>` vanish, `<br>`
+    /// breaks the line, and anything else stays verbatim.
+    fn push_html(&mut self, html: &str) {
         let base = self.style();
-        let link = base.patch(self.palette.link);
-        let mut runs = Vec::new();
         let mut rest = html;
         while let Some(open) = rest.find('<') {
             if open > 0 {
-                runs.push((base, rest[..open].to_string()));
+                self.runs.push((base, rest[..open].to_string()));
             }
             let tail = &rest[open..];
             if let Some(after) = tail.strip_prefix("<!--") {
@@ -543,31 +667,33 @@ impl<'a> Renderer<'a> {
                 continue;
             }
             let Some(close) = tail.find('>') else {
-                runs.push((base, tail.to_string()));
+                self.runs.push((base, tail.to_string()));
                 rest = "";
                 break;
             };
             let tag = &tail[..=close];
-            let name = tag_name(tag);
-            match name.as_str() {
+            match tag_name(tag).as_str() {
                 "img" => {
                     let alt = attribute(tag, "alt").unwrap_or_default();
                     let src = attribute(tag, "src").unwrap_or_default();
-                    runs.push((link, image_placeholder(&alt, &src)));
+                    self.push_media(MediaRef::new(MediaKind::Image, &alt, &src));
                 }
-                "details" | "/details" | "summary" | "/summary" => {}
-                "br" | "br/" => runs.push((base, "\n".to_string())),
-                _ => runs.push((base, tag.to_string())),
+                "video" => {
+                    let src = attribute(tag, "src").unwrap_or_default();
+                    self.push_media(MediaRef::new(MediaKind::Video, "", &src));
+                }
+                "details" | "/details" | "summary" | "/summary" | "/video" => {}
+                "br" | "br/" => self.runs.push((base, "\n".to_string())),
+                _ => self.runs.push((base, tag.to_string())),
             }
             rest = &tail[close + 1..];
         }
         if !rest.is_empty() {
-            runs.push((base, rest.to_string()));
+            self.runs.push((base, rest.to_string()));
         }
-        runs
     }
 
-    fn finish(mut self) -> Vec<Line<'static>> {
+    fn finish(mut self) -> RenderedBody {
         self.flush();
         while self
             .out
@@ -579,7 +705,10 @@ impl<'a> Renderer<'a> {
         if self.out.is_empty() {
             self.out.push(Line::default());
         }
-        self.out
+        RenderedBody {
+            lines: self.out,
+            media: self.media,
+        }
     }
 }
 
@@ -633,25 +762,6 @@ fn attribute(tag: &str, name: &str) -> Option<String> {
 
 fn runs_width(runs: &[Run]) -> usize {
     runs.iter().map(|(_, t)| t.width()).sum()
-}
-
-/// Split runs at `\n` (hard breaks) into logical lines.
-fn split_hard_breaks(runs: Vec<Run>) -> Vec<Vec<Run>> {
-    let mut lines = vec![Vec::new()];
-    for (style, text) in runs {
-        let mut parts = text.split('\n').peekable();
-        while let Some(part) = parts.next() {
-            if !part.is_empty()
-                && let Some(line) = lines.last_mut()
-            {
-                line.push((style, part.to_string()));
-            }
-            if parts.peek().is_some() {
-                lines.push(Vec::new());
-            }
-        }
-    }
-    lines
 }
 
 /// Byte ranges of `text` wrapped at word boundaries to `width` columns. A word
@@ -841,6 +951,54 @@ mod tests {
     #[test]
     fn should_break_lines_at_hard_breaks() {
         assert_eq!(rendered("one  \ntwo", 80), vec!["one", "two"]);
+    }
+
+    #[test]
+    fn should_treat_a_paragraph_that_is_only_a_video_url_as_a_video() {
+        assert_eq!(
+            rendered(
+                "https://github.com/user-attachments/assets/2222-bbbb\n\nhttps://x/demo.MP4?x=1\n\nsee https://x/a.mp4",
+                80
+            ),
+            vec![
+                "[video: 2222-bbbb]",
+                "",
+                "[video: demo.MP4]",
+                "",
+                "see https://x/a.mp4"
+            ]
+        );
+        assert_eq!(
+            rendered("<video src=\"https://x/clip.webm\"></video>", 80),
+            vec!["[video: clip.webm]"]
+        );
+    }
+
+    #[test]
+    fn should_report_the_row_of_every_media_placeholder() {
+        let body = "intro\n\n![one](https://x/1.png)\n\n| a |\n| - |\n| ![two](https://x/2.png) |\n\nlong words then ![three](https://x/3.png)\n\nhttps://x/v.mp4";
+        let out = render_with_media(&Theme::dark(), body, 20);
+        let text = text(&out.lines);
+        let rows: Vec<(String, String)> = out
+            .media
+            .iter()
+            .map(|(row, m)| (m.placeholder(), text[*row].clone()))
+            .collect();
+        for (placeholder, line) in &rows {
+            assert!(
+                line.contains(placeholder),
+                "{placeholder} not on {line:?}: {text:?}"
+            );
+        }
+        assert_eq!(
+            rows.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(),
+            vec![
+                "[image: one]",
+                "[image: two]",
+                "[image: three]",
+                "[video: v.mp4]"
+            ]
+        );
     }
 
     #[test]

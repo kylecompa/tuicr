@@ -1,3 +1,4 @@
+pub(crate) mod browser;
 pub mod markdown;
 
 pub use markdown::{

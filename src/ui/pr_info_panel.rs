@@ -15,6 +15,7 @@ use crate::model::CommentType;
 use crate::theme::Theme;
 use crate::ui::comment_panel::{self, CommentTypePresentation};
 use crate::ui::diff_view::{HEADER_RULE, cursor_indicator, cursor_indicator_spaced};
+use crate::ui::markdown::RenderedBody;
 use crate::ui::styles;
 
 /// Every rendered PR-info line is prefixed with a two-column cursor indicator
@@ -204,7 +205,19 @@ pub fn build_pr_info_lines(
     theme: &Theme,
     rendered: bool,
 ) -> Vec<Line<'static>> {
+    build_pr_info_body(info, width, theme, rendered).lines
+}
+
+/// `build_pr_info_lines`, and the panel row of each media placeholder in the
+/// description (none when `rendered` is false).
+pub(crate) fn build_pr_info_body(
+    info: &PullRequestInfo,
+    width: usize,
+    theme: &Theme,
+    rendered: bool,
+) -> RenderedBody {
     let mut lines = Vec::new();
+    let mut media = Vec::new();
     let content_width = width.max(1);
     let details = &info.details;
 
@@ -219,12 +232,18 @@ pub fn build_pr_info_lines(
     } else {
         details.body.clone()
     };
-    lines.extend(crate::ui::markdown::body_lines(
-        theme,
-        &body,
-        content_width,
-        rendered,
-    ));
+    if rendered {
+        let start = lines.len();
+        let body = crate::ui::markdown::render_with_media(theme, &body, content_width);
+        media.extend(body.media.into_iter().map(|(row, m)| (start + row, m)));
+        lines.extend(body.lines);
+    } else {
+        lines.extend(comment_panel::markdown_body_lines(
+            theme,
+            &body,
+            content_width,
+        ));
+    }
 
     push_blank(&mut lines);
     push_section_header(
@@ -316,7 +335,7 @@ pub fn build_pr_info_lines(
         }
     }
 
-    lines
+    RenderedBody { lines, media }
 }
 
 /// Rows the comment box occupies at `viewport_width` (the box itself is
@@ -333,7 +352,7 @@ pub fn issue_comment_display_lines(
     2 + crate::ui::markdown::render(&app.theme, &comment.body, body_width).len()
 }
 
-fn format_issue_comment_lines(
+pub(crate) fn format_issue_comment_lines(
     theme: &Theme,
     comment: &PullRequestIssueComment,
     width: usize,

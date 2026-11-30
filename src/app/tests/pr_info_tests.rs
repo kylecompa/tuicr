@@ -628,3 +628,115 @@ fn should_rebuild_cached_pr_info_rows_when_markdown_mode_changes() {
     app.set_markdown_rendered(false);
     assert!(!Arc::ptr_eq(&rendered, &pr_info_display_lines(&app)));
 }
+
+fn media_app() -> App {
+    let mut app = build_pr_app();
+    let mut info = sample_pr_info();
+    info.details.body = "Intro\n\n![shot](https://x/shot.png)\n\nhttps://x/demo.mp4".to_string();
+    info.issue_comments[0].body = "see <img alt=\"after\" src=\"https://x/after.png\">".to_string();
+    app.pr_info = Some(info);
+    app.diff_state.viewport_width = 80;
+    app.rebuild_annotations();
+    app
+}
+
+fn move_cursor_to_row_with(app: &mut App, needle: &str) {
+    let screen_rows = (0..app.line_annotations.len()).find(|&idx| {
+        app.diff_state.cursor_line = idx;
+        app.media_at_cursor()
+            .is_some_and(|m| m.placeholder().contains(needle))
+    });
+    assert!(screen_rows.is_some(), "no row with media {needle}");
+}
+
+#[test]
+fn should_find_media_on_the_cursor_row_in_description_and_comments() {
+    let mut app = media_app();
+    let media: Vec<String> = (0..app.line_annotations.len())
+        .filter_map(|idx| {
+            app.diff_state.cursor_line = idx;
+            app.media_at_cursor().map(|m| m.url)
+        })
+        .collect();
+    assert_eq!(
+        media,
+        vec![
+            "https://x/shot.png",
+            "https://x/demo.mp4",
+            "https://x/after.png"
+        ]
+    );
+
+    // The drawn rows carry the placeholders the lookup reports.
+    let mut lines = Vec::new();
+    let mut idx = 0usize;
+    crate::ui::pr_info_panel::append_pr_info_section(&app, &mut lines, &mut idx, usize::MAX);
+    move_cursor_to_row_with(&mut app, "shot");
+    assert!(
+        lines[app.diff_state.cursor_line]
+            .to_string()
+            .contains("[image: shot]")
+    );
+
+    app.set_markdown_rendered(false);
+    assert!(
+        (0..app.line_annotations.len()).all(|idx| {
+            app.diff_state.cursor_line = idx;
+            app.media_at_cursor().is_none()
+        }),
+        "raw markdown has no placeholders"
+    );
+}
+
+#[test]
+fn should_open_overview_with_status_checks_description_and_comments() {
+    let mut app = media_app();
+    app.open_pr_overview();
+    assert_eq!(app.input_mode, InputMode::PrOverview);
+    let screen = draw_full(&mut app);
+    for text in [
+        "PR #42 Overview",
+        "PR #42 Add panel",
+        "Status:",
+        "build",
+        "[image: shot]",
+        "[video: demo.mp4]",
+        "[image: after]",
+    ] {
+        assert!(screen.contains(text), "missing {text:?}\n{screen}");
+    }
+    app.close_pr_overview();
+    assert_eq!(app.input_mode, InputMode::Normal);
+}
+
+#[test]
+fn should_cycle_overview_media_selection_and_mark_the_row() {
+    let mut app = media_app();
+    app.open_pr_overview();
+    draw_full(&mut app);
+    assert_eq!(app.pr_overview.media.len(), 3);
+
+    app.overview_select_media(true);
+    assert_eq!(
+        app.overview_selected_media().unwrap().url,
+        "https://x/shot.png"
+    );
+    let screen = draw_full(&mut app);
+    assert!(screen.contains("▶ [image: shot]"), "{screen}");
+
+    app.overview_select_media(false);
+    app.overview_select_media(false);
+    assert_eq!(
+        app.overview_selected_media().unwrap().url,
+        "https://x/demo.mp4",
+        "Shift-Tab from the first item wraps to the last, then steps back"
+    );
+}
+
+#[test]
+fn should_refuse_overview_without_pr_info() {
+    let mut app = build_pr_app();
+    app.pr_info = None;
+    app.open_pr_overview();
+    assert_eq!(app.input_mode, InputMode::Normal);
+}

@@ -550,6 +550,7 @@ impl App {
             comment_navigator_state: CommentNavigatorState::default(),
             diff_state: DiffState::default(),
             help_state: HelpState::default(),
+            pr_overview: PrOverviewState::default(),
             summary_state: SummaryState::default(),
             file_filter: FileTreeFilter::default(),
             transparent_background: false,

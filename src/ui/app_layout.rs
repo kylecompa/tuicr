@@ -38,6 +38,21 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         return;
     }
 
+    if app.input_mode == InputMode::PrOverview {
+        let area = frame.area();
+        let footer_height = area.height.min(1);
+        let body = Rect::new(area.x, area.y, area.width, area.height - footer_height);
+        let footer = Rect::new(
+            area.x,
+            area.bottom() - footer_height,
+            area.width,
+            footer_height,
+        );
+        crate::ui::pr_overview::render(frame, app, body);
+        status_bar::render_status_bar(frame, app, footer);
+        return;
+    }
+
     let selector_background = app.input_mode == InputMode::CommitSelect
         || (app.input_mode == InputMode::Confirm
             && app.pending_confirm.map(ConfirmAction::return_mode)

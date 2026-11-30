@@ -50,6 +50,7 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     CommandSpec::new(&["clearc"], CommandKind::Clear(ClearScope::CommentsOnly)),
     CommandSpec::new(&["help", "h"], CommandKind::Help),
     CommandSpec::new(&["messages"], CommandKind::MessageDetails),
+    CommandSpec::new(&["overview"], CommandKind::Overview),
     CommandSpec::new(&["version"], CommandKind::Version),
     CommandSpec::new(&["update"], CommandKind::Update),
     CommandSpec::new(&["set wrap"], CommandKind::SetWrap),
@@ -172,6 +173,7 @@ enum CommandKind {
     Clear(ClearScope),
     Help,
     MessageDetails,
+    Overview,
     Summary,
     Version,
     Update,
@@ -440,6 +442,10 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
                 app.set_markdown_rendered(!app.markdown_rendered);
                 return false;
             }
+            KeyCode::Char('o') => {
+                app.open_pr_overview();
+                return false;
+            }
             KeyCode::Char('p') => {
                 app.enter_file_picker_mode();
                 return false;
@@ -674,6 +680,7 @@ pub fn dispatch_action(app: &mut App, action: Action) {
         InputMode::ThemePicker => handle_theme_picker_action(app, action),
         InputMode::FilePicker => handle_file_picker_action(app, action),
         InputMode::StackPicker => handle_stack_picker_action(app, action),
+        InputMode::PrOverview => handle_pr_overview_action(app, action),
         InputMode::Normal => handle_normal_action(app, action),
     }
 }
@@ -700,6 +707,7 @@ pub fn handle_mouse_event(app: &mut App, event: MouseEvent) {
                 InputMode::FilePicker => {
                     app.move_file_picker_selection(if scroll_up { -1 } else { 1 });
                 }
+                InputMode::PrOverview => handle_pr_overview_action(app, action),
                 InputMode::CommitSelect | InputMode::Normal if over_commit_list => {
                     wheel_commit_list(app, scroll_up);
                 }
@@ -1232,6 +1240,26 @@ fn push_single_line(buffer: &mut String, text: &str) {
     }
 }
 
+/// Handle scrolling, media selection and opening in the PR overview.
+pub fn handle_pr_overview_action(app: &mut App, action: Action) {
+    let height = app.pr_overview.viewport_height.max(1);
+    match action {
+        Action::CursorDown(n) | Action::MouseScrollDown(n) => app.overview_scroll_down(n),
+        Action::CursorUp(n) | Action::MouseScrollUp(n) => app.overview_scroll_up(n),
+        Action::HalfPageDown => app.overview_scroll_down(height / 2),
+        Action::HalfPageUp => app.overview_scroll_up(height / 2),
+        Action::PageDown => app.overview_scroll_down(height),
+        Action::PageUp => app.overview_scroll_up(height),
+        Action::GoToTop => app.overview_scroll_to(true),
+        Action::GoToBottom => app.overview_scroll_to(false),
+        Action::NextMedia => app.overview_select_media(true),
+        Action::PrevMedia => app.overview_select_media(false),
+        Action::OpenMedia | Action::SubmitInput => app.overview_open_selected(),
+        Action::ExitMode => app.close_pr_overview(),
+        _ => {}
+    }
+}
+
 /// Handle actions in Help mode (scrolling only)
 pub fn handle_help_action(app: &mut App, action: Action) {
     match action {
@@ -1587,6 +1615,11 @@ fn dispatch_command(app: &mut App, kind: CommandKind) -> CommandAfterDispatch {
         CommandKind::MessageDetails => {
             app.exit_command_mode();
             app.open_message_details();
+            CommandAfterDispatch::KeepMode
+        }
+        CommandKind::Overview => {
+            app.exit_command_mode();
+            app.open_pr_overview();
             CommandAfterDispatch::KeepMode
         }
         CommandKind::Summary => {
@@ -2556,6 +2589,9 @@ pub fn handle_diff_action(app: &mut App, action: Action) {
         Action::MouseScrollDown(n) => app.scroll_view_down(n),
         Action::MouseScrollUp(n) => app.scroll_view_up(n),
         Action::SelectFile => {
+            if app.open_media_at_cursor() {
+                return;
+            }
             if let Some(hit) = app.get_gap_at_cursor() {
                 match hit {
                     GapCursorHit::Expander(gap_id, dir) => {

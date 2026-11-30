@@ -70,6 +70,13 @@ pub enum Action {
     ExitMode,
     ToggleHelp,
 
+    // PR overview media
+    /// Select the next (`Tab`) / previous (`Shift-Tab`) image or video.
+    NextMedia,
+    PrevMedia,
+    /// Open the selected image or video in the browser (`o`).
+    OpenMedia,
+
     // Screen
     /// Clear the terminal and repaint every cell on the next frame (`Ctrl-l`).
     Redraw,
@@ -220,6 +227,29 @@ pub fn map_key_to_action_with_q_quits(
         InputMode::ThemePicker => map_theme_picker_mode(key),
         InputMode::FilePicker => map_file_picker_mode(key),
         InputMode::StackPicker => map_file_picker_mode(key),
+        InputMode::PrOverview => map_pr_overview_mode(key),
+    }
+}
+
+/// Key map for the full-screen PR overview (`InputMode::PrOverview`).
+fn map_pr_overview_mode(key: KeyEvent) -> Action {
+    match (key.code, key.modifiers) {
+        (KeyCode::Esc, KeyModifiers::NONE) | (KeyCode::Char('q'), KeyModifiers::NONE) => {
+            Action::ExitMode
+        }
+        (KeyCode::Char('j') | KeyCode::Down, KeyModifiers::NONE) => Action::CursorDown(1),
+        (KeyCode::Char('k') | KeyCode::Up, KeyModifiers::NONE) => Action::CursorUp(1),
+        (KeyCode::Char('d'), KeyModifiers::CONTROL) => Action::HalfPageDown,
+        (KeyCode::Char('u'), KeyModifiers::CONTROL) => Action::HalfPageUp,
+        (KeyCode::Char('f'), KeyModifiers::CONTROL) | (KeyCode::PageDown, _) => Action::PageDown,
+        (KeyCode::Char('b'), KeyModifiers::CONTROL) | (KeyCode::PageUp, _) => Action::PageUp,
+        (KeyCode::Char('g'), KeyModifiers::NONE) => Action::GoToTop,
+        (KeyCode::Char('G'), _) => Action::GoToBottom,
+        (KeyCode::Tab, KeyModifiers::NONE) => Action::NextMedia,
+        (KeyCode::BackTab, _) => Action::PrevMedia,
+        (KeyCode::Char('o'), KeyModifiers::NONE) => Action::OpenMedia,
+        (KeyCode::Enter, KeyModifiers::NONE) => Action::SubmitInput,
+        _ => Action::None,
     }
 }
 
@@ -1153,6 +1183,21 @@ mod tests {
     fn should_map_tab_to_cycle_comment_type_in_comment_mode() {
         let action = map_comment_mode(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
         assert_eq!(action, Action::CycleCommentType);
+    }
+
+    #[test]
+    fn should_map_pr_overview_keys() {
+        let map = |k| map_key_to_action(k, InputMode::PrOverview, DEFAULT_LEADER_KEY);
+        assert_eq!(map(key(KeyCode::Tab)), Action::NextMedia);
+        assert_eq!(
+            map(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
+            Action::PrevMedia
+        );
+        assert_eq!(map(key(KeyCode::Char('o'))), Action::OpenMedia);
+        assert_eq!(map(key(KeyCode::Enter)), Action::SubmitInput);
+        assert_eq!(map(key(KeyCode::Char('q'))), Action::ExitMode);
+        assert_eq!(map(key(KeyCode::Esc)), Action::ExitMode);
+        assert_eq!(map(key(KeyCode::Char('j'))), Action::CursorDown(1));
     }
 
     #[test]

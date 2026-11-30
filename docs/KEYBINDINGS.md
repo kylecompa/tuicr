@@ -164,6 +164,7 @@ considers files that pass the active filters.
 | `<leader>]` / `<leader>[` | Open the next stack entry (one row down, toward the base) / the previous one |
 | `<leader>n` | Toggle relative line numbers (also `:set relativenumber!`) |
 | `<leader>m` | Show the PR description and PR comments as rendered markdown or as raw source (also `:set markdown!`) |
+| `<leader>o` | Open the full-screen PR overview (also `:overview`; PR mode) |
 | `Enter` | Select file (when file list is focused) |
 
 ## Comment navigator
@@ -225,6 +226,29 @@ to a private per-user cache directory and opens that, so the text and the line t
 match the diff. The status bar names which one you got, e.g.
 `Opened src/main.rs @ 1a2b3c4 (read-only PR copy)`. Binary files are only opened
 from the checkout, never copied.
+
+## PR overview and media
+
+In PR review, rendered markdown shows each image as `[image: alt]` and each video
+as `[video: name]`. A paragraph that is only a video URL, or a bare GitHub
+attachment link, counts as a video. `Enter` on a placeholder row in the PR
+description or a PR comment opens the URL in your browser (`open` on macOS,
+`xdg-open` on Linux) and copies the URL to the clipboard. Only `http` and `https`
+URLs open. If no browser starts, for example over SSH, the status bar says so,
+and you can paste the copied URL.
+
+`<leader>o` or `:overview` opens the PR overview: the title, status, reviewers,
+CI checks, description, and conversation comments in one full-screen view.
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` | Scroll down / up |
+| `Ctrl-d` / `Ctrl-u` | Half page down / up |
+| `Ctrl-f` / `Ctrl-b` / `PageDown` / `PageUp` | Full page down / up |
+| `g` / `G` | Go to top / bottom |
+| `Tab` / `Shift-Tab` | Select the next / previous image or video (marked `▶`) |
+| `o` / `Enter` | Open the selected image or video in the browser |
+| `q` / `Esc` | Close the overview |
 
 ## Visual mode
 
@@ -341,6 +365,7 @@ In command mode,
 | `:clearc` | Clear comments without clearing reviewed marks |
 | `:help` (`:h`) | Open the help screen |
 | `:messages` | Open full details for the current error |
+| `:overview` | Open the full-screen PR overview (PR mode) |
 | `:version` | Show tuicr version |
 | `:update` | Check for updates |
 | `:q` (`:quit`) | Quit (warns on unsaved comments; discards review-only state unless the saved session holds comments, e.g. added by `tuicr review add`) |

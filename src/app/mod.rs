@@ -625,6 +625,10 @@ pub enum InputMode {
     FilePicker,
     /// Stack picker opened by `S` or `:stack`: one row per stack entry.
     StackPicker,
+    /// Full-screen PR overview opened by `<leader>o` / `:overview`: title,
+    /// status, checks, description and conversation comments, with media
+    /// selection (`Tab`) and opening (`o`).
+    PrOverview,
 }
 
 /// CommandCompletionState keeps one Tab-completion run anchored to the text
@@ -1312,6 +1316,8 @@ pub struct App {
     pub comment_navigator_state: CommentNavigatorState,
     pub diff_state: DiffState,
     pub help_state: HelpState,
+    /// Scroll and media selection of the PR overview (`InputMode::PrOverview`).
+    pub(crate) pr_overview: PrOverviewState,
     pub summary_state: SummaryState,
     /// File-tree include/exclude filters and `/` search.
     pub file_filter: FileTreeFilter,
@@ -2097,6 +2103,19 @@ impl FilePickerState {
     }
 }
 
+/// State of the full-screen PR overview. `media` and `total_lines` are
+/// refreshed by every draw, so key handling works on what is on screen.
+#[derive(Debug, Default)]
+pub(crate) struct PrOverviewState {
+    pub(crate) scroll: usize,
+    /// Index into `media` of the selected item.
+    pub(crate) selected: Option<usize>,
+    pub(crate) viewport_height: usize,
+    pub(crate) total_lines: usize,
+    /// Row and reference of every media placeholder in the drawn content.
+    pub(crate) media: Vec<(usize, crate::ui::markdown::MediaRef)>,
+}
+
 #[derive(Debug, Default)]
 pub struct HelpState {
     pub scroll_offset: usize,
@@ -2274,6 +2293,7 @@ mod file_picker;
 mod gaps;
 mod generated;
 mod init;
+mod media;
 mod modes;
 mod navigation;
 mod pr;
