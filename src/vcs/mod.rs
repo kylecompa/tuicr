@@ -15,7 +15,7 @@ pub(crate) mod diff_parser;
 pub mod file;
 pub mod git;
 mod hg;
-mod jj;
+pub(crate) mod jj;
 pub mod pr_noop;
 pub mod pristine;
 pub(crate) mod stage_marks;

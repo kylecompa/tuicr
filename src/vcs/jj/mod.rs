@@ -608,7 +608,7 @@ fn jj_show_batch_unless_merge(
 }
 
 /// Run a jj command and return its stdout.
-fn run_jj_command<I, S>(root: &Path, args: I) -> Result<String>
+pub(crate) fn run_jj_command<I, S>(root: &Path, args: I) -> Result<String>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<std::ffi::OsStr>,
@@ -638,7 +638,7 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::LineOrigin;
     use crate::vcs::RevisionDiffTarget;
@@ -646,7 +646,7 @@ mod tests {
     use std::sync::OnceLock;
 
     /// Check if jj command is available
-    fn jj_available() -> bool {
+    pub(crate) fn jj_available() -> bool {
         Command::new("jj")
             .arg("--version")
             .output()
@@ -699,7 +699,7 @@ mod tests {
     /// `jj` invocation with commit signing disabled. Overrides any global
     /// `signing.behavior = "own"` config so contributors who sign their own
     /// commits aren't prompted to sign throwaway commits in these temp repos.
-    fn jj_cmd() -> Command {
+    pub(crate) fn jj_cmd() -> Command {
         disable_jj_signing_for_tests();
         let mut cmd = Command::new("jj");
         cmd.args(["--config", "signing.behavior=drop"]);

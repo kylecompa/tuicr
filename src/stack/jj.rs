@@ -1,6 +1,7 @@
 //! The jj stack source: bookmark segments read from one `jj log` call.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde::Deserialize;
 
@@ -12,10 +13,43 @@ pub enum JjStackError {
     Parse(#[from] serde_json::Error),
     #[error(transparent)]
     Stack(#[from] StackError),
+    #[error("{0}")]
+    Jj(String),
     #[error("the stack view cannot show a merge commit; review it by bookmark or by commit")]
     Merge,
     #[error("no stack: trunk() did not resolve; set revset-aliases.\"trunk()\" in your jj config")]
     TrunkNotFound,
+}
+
+/// The base (the last commit `@` shares with trunk) and every descendant of
+/// the first commit above it on `@`'s line.
+const REVSET: &str = "fork_point(trunk() | @) | roots(fork_point(trunk() | @)..@)::";
+
+/// One JSON object per commit (`json()` needs jj 0.31 or later; nothing here
+/// needs the 0.43 `forks()`). `local_bookmarks`, not `remote_bookmarks`,
+/// because colocated repos also list `name@git` refs.
+const TEMPLATE: &str = concat!(
+    r#""{\"commit\":" ++ json(commit_id)"#,
+    r#" ++ ",\"change\":" ++ json(change_id)"#,
+    r#" ++ ",\"parents\":" ++ json(parents.map(|p| p.commit_id()))"#,
+    r#" ++ ",\"bookmarks\":" ++ json(local_bookmarks.map(|b| b.name()))"#,
+    r#" ++ ",\"conflicted\":" ++ json(local_bookmarks.filter(|b| b.conflict()).map(|b| b.name()))"#,
+    r#" ++ ",\"wc\":" ++ json(current_working_copy)"#,
+    r#" ++ ",\"empty\":" ++ json(empty)"#,
+    r#" ++ ",\"base\":" ++ json(self.contained_in("fork_point(trunk() | @)"))"#,
+    r#" ++ ",\"root\":" ++ json(root)"#,
+    r#" ++ "}\n""#,
+);
+
+/// Find the bookmark stack around `@` in the jj repo at `repo_root`. This
+/// runs `jj`, so call it off the UI thread.
+pub fn detect(repo_root: &Path) -> Result<Option<Stack>, JjStackError> {
+    let output = crate::vcs::jj::run_jj_command(
+        repo_root,
+        ["log", "--no-graph", "-r", REVSET, "-T", TEMPLATE],
+    )
+    .map_err(|e| JjStackError::Jj(e.to_string()))?;
+    stack_from_rows(&output)
 }
 
 /// One row of the `jj log` template, newest first.
@@ -295,5 +329,82 @@ mod tests {
             summary(&read(&rows).unwrap().unwrap()),
             ["b <- trunk: m..c2"]
         );
+    }
+
+    mod real_jj {
+        use super::super::*;
+        use crate::vcs::jj::tests::{jj_available, jj_cmd};
+        use std::path::Path;
+
+        fn jj(root: &Path, args: &[&str]) {
+            let out = jj_cmd().args(args).current_dir(root).output().unwrap();
+            assert!(
+                out.status.success(),
+                "jj {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+
+        /// Commit a new file and put `bookmark` on the commit.
+        fn commit(root: &Path, bookmark: &str) {
+            std::fs::write(root.join(bookmark), bookmark).unwrap();
+            jj(root, &["commit", "-m", bookmark]);
+            jj(root, &["bookmark", "create", bookmark, "-r", "@-"]);
+        }
+
+        fn labels(stack: &Stack) -> Vec<String> {
+            stack.entries().iter().map(|e| e.label.clone()).collect()
+        }
+
+        #[test]
+        fn detect_finds_the_bookmark_tree_around_the_working_copy() {
+            if !jj_available() {
+                return;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            jj(root, &["git", "init"]);
+            jj(
+                root,
+                &[
+                    "config",
+                    "set",
+                    "--repo",
+                    "revset-aliases.'trunk()'",
+                    "main",
+                ],
+            );
+            for bookmark in ["main", "a", "b"] {
+                commit(root, bookmark);
+            }
+            jj(root, &["new", "a"]);
+            commit(root, "c");
+            jj(root, &["new", "b"]);
+            let stack = detect(root).unwrap().unwrap();
+            assert_eq!(labels(&stack), ["a", "b", "c"]);
+            let parent = |label| {
+                stack
+                    .entries()
+                    .iter()
+                    .find(|e| e.label == label)
+                    .unwrap()
+                    .parent
+                    .clone()
+            };
+            assert_eq!(parent("b"), Some(EntryId::Bookmark("a".into())));
+            assert_eq!(parent("c"), Some(EntryId::Bookmark("a".into())));
+        }
+
+        #[test]
+        fn detect_reports_a_trunk_that_does_not_resolve() {
+            if !jj_available() {
+                return;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            jj(root, &["git", "init"]);
+            commit(root, "a");
+            assert!(matches!(detect(root), Err(JjStackError::TrunkNotFound)));
+        }
     }
 }
