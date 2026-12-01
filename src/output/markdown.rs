@@ -669,32 +669,11 @@ fn generate_markdown(
         }
     }
 
-    if export.legend() {
-        let used_ids = collect_used_comment_type_ids(session);
-        // The typeless `None` default never appears in the legend.
-        let legend = comment_types
-            .iter()
-            .filter(|ct| ct.id != CommentType::NONE_ID)
-            .filter(|ct| used_ids.is_empty() || used_ids.contains(&ct.id))
-            .map(|comment_type| {
-                let definition = comment_type
-                    .definition
-                    .as_deref()
-                    .unwrap_or(comment_type.id.as_str());
-                format!(
-                    "{} ({})",
-                    comment_type.label.to_ascii_uppercase(),
-                    definition
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        // Omit the line entirely when there are no typed comments to document
-        // (e.g. an untyped-only review).
-        if !legend.is_empty() {
-            let _ = writeln!(md, "Comment types: {legend}");
-            let _ = writeln!(md);
-        }
+    if export.legend()
+        && let Some(legend) = legend_line(comment_types, &collect_used_comment_type_ids(session))
+    {
+        let _ = writeln!(md, "{legend}");
+        let _ = writeln!(md);
     }
 
     // Session notes/summary
@@ -703,6 +682,89 @@ fn generate_markdown(
         let _ = writeln!(md);
     }
 
+    let all_comments = collect_comments(session, diff_source, comment_types, export, diff);
+
+    // Output numbered list. An empty header drops the heading but still marks
+    // the section as written, so the remote-section separator below survives.
+    let mut local_section_written = false;
+    if !all_comments.is_empty() {
+        let header = export.comments_header();
+        if !header.is_empty() {
+            let _ = writeln!(md, "{header}");
+            let _ = writeln!(md);
+        }
+        local_section_written = true;
+    }
+    write_comment_items(&mut md, &all_comments, 1);
+
+    // PR-mode-only: include unresolved remote discussions grouped by file.
+    if matches!(diff_source, DiffSource::PullRequest(_)) {
+        let unresolved: Vec<&RemoteReviewThread> =
+            filter_threads(remote_threads, PrCommentsVisibility::Unresolved);
+        if !unresolved.is_empty() {
+            if local_section_written {
+                let _ = writeln!(md);
+            }
+            let remote_header = export.remote_comments_header();
+            if !remote_header.is_empty() {
+                let _ = writeln!(md, "{remote_header}");
+                let _ = writeln!(md);
+            }
+
+            // Group threads by file to make the export easy to scan.
+            let owned_unresolved: Vec<RemoteReviewThread> =
+                unresolved.iter().map(|t| (*t).clone()).collect();
+            let groups = group_threads_by_path(&owned_unresolved);
+            let mut thread_n = 1;
+            for (path, threads) in groups {
+                let _ = writeln!(md, "### `{path}`");
+                let _ = writeln!(md);
+                for thread in threads {
+                    if let Some(root) = thread.root() {
+                        let author = root.author.as_deref().unwrap_or("unknown");
+                        let draft = draft_marker(root);
+                        let line_marker = thread.line.map(|l| format!(":{l}")).unwrap_or_default();
+                        let marker = format!("{thread_n}.");
+                        let indent = " ".repeat(marker.len() + 1);
+                        write_remote_body(
+                            &mut md,
+                            &format!("{marker} `{path}{line_marker}` @{author}{draft} - "),
+                            &indent,
+                            &root.body,
+                        );
+                        if !root.url.is_empty() {
+                            let _ = writeln!(md, "{indent}<{}>", root.url);
+                        }
+                        for reply in thread.replies() {
+                            let reply_author = reply.author.as_deref().unwrap_or("unknown");
+                            write_remote_body(
+                                &mut md,
+                                &format!("{indent}- @{reply_author}{} - ", draft_marker(reply)),
+                                &format!("{indent}  "),
+                                &reply.body,
+                            );
+                        }
+                        thread_n += 1;
+                    }
+                }
+                let _ = writeln!(md);
+            }
+        }
+    }
+
+    md
+}
+
+/// Every local comment of `session` in export order: review comments, then
+/// each file (sorted by path) with its file comments and its line comments
+/// sorted by line.
+fn collect_comments<'a>(
+    session: &'a ReviewSession,
+    diff_source: &DiffSource,
+    comment_types: &[CommentTypeDefinition],
+    export: &ExportConfig,
+    diff: &ExportDiff,
+) -> Vec<CommentEntry<'a>> {
     // Collect all comments into a flat list
     let mut all_comments: Vec<CommentEntry> = Vec::new();
     let review_comment_location = review_scope_label(diff_source);
@@ -770,22 +832,15 @@ fn generate_markdown(
             }
         }
     }
+    all_comments
+}
 
-    // Output numbered list. An empty header drops the heading but still marks
-    // the section as written, so the remote-section separator below survives.
-    let mut local_section_written = false;
-    if !all_comments.is_empty() {
-        let header = export.comments_header();
-        if !header.is_empty() {
-            let _ = writeln!(md, "{header}");
-            let _ = writeln!(md);
-        }
-        local_section_written = true;
-    }
+/// Write `items` as a numbered list starting at `first_number`.
+fn write_comment_items(md: &mut String, items: &[CommentEntry], first_number: usize) {
     for (i, (file, line_range, side, comment_type, content, commit_id, code_block)) in
-        all_comments.iter().enumerate()
+        items.iter().enumerate()
     {
-        let number = i + 1;
+        let number = first_number + i;
         let location = match (line_range, side) {
             // Range on deleted side (old lines)
             (Some(range), Some(LineSide::Old)) if range.is_single() => {
@@ -835,63 +890,33 @@ fn generate_markdown(
             }
         }
     }
+}
 
-    // PR-mode-only: include unresolved remote discussions grouped by file.
-    if matches!(diff_source, DiffSource::PullRequest(_)) {
-        let unresolved: Vec<&RemoteReviewThread> =
-            filter_threads(remote_threads, PrCommentsVisibility::Unresolved);
-        if !unresolved.is_empty() {
-            if local_section_written {
-                let _ = writeln!(md);
-            }
-            let remote_header = export.remote_comments_header();
-            if !remote_header.is_empty() {
-                let _ = writeln!(md, "{remote_header}");
-                let _ = writeln!(md);
-            }
-
-            // Group threads by file to make the export easy to scan.
-            let owned_unresolved: Vec<RemoteReviewThread> =
-                unresolved.iter().map(|t| (*t).clone()).collect();
-            let groups = group_threads_by_path(&owned_unresolved);
-            let mut thread_n = 1;
-            for (path, threads) in groups {
-                let _ = writeln!(md, "### `{path}`");
-                let _ = writeln!(md);
-                for thread in threads {
-                    if let Some(root) = thread.root() {
-                        let author = root.author.as_deref().unwrap_or("unknown");
-                        let draft = draft_marker(root);
-                        let line_marker = thread.line.map(|l| format!(":{l}")).unwrap_or_default();
-                        let marker = format!("{thread_n}.");
-                        let indent = " ".repeat(marker.len() + 1);
-                        write_remote_body(
-                            &mut md,
-                            &format!("{marker} `{path}{line_marker}` @{author}{draft} - "),
-                            &indent,
-                            &root.body,
-                        );
-                        if !root.url.is_empty() {
-                            let _ = writeln!(md, "{indent}<{}>", root.url);
-                        }
-                        for reply in thread.replies() {
-                            let reply_author = reply.author.as_deref().unwrap_or("unknown");
-                            write_remote_body(
-                                &mut md,
-                                &format!("{indent}- @{reply_author}{} - ", draft_marker(reply)),
-                                &format!("{indent}  "),
-                                &reply.body,
-                            );
-                        }
-                        thread_n += 1;
-                    }
-                }
-                let _ = writeln!(md);
-            }
-        }
-    }
-
-    md
+/// The `Comment types: …` line for the types in `used_ids` (every type
+/// when `used_ids` is empty), or `None` when there is nothing to list.
+fn legend_line(
+    comment_types: &[CommentTypeDefinition],
+    used_ids: &HashSet<String>,
+) -> Option<String> {
+    // The typeless `None` default never appears in the legend.
+    let legend = comment_types
+        .iter()
+        .filter(|ct| ct.id != CommentType::NONE_ID)
+        .filter(|ct| used_ids.is_empty() || used_ids.contains(&ct.id))
+        .map(|comment_type| {
+            let definition = comment_type
+                .definition
+                .as_deref()
+                .unwrap_or(comment_type.id.as_str());
+            format!(
+                "{} ({})",
+                comment_type.label.to_ascii_uppercase(),
+                definition
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    (!legend.is_empty()).then(|| format!("Comment types: {legend}"))
 }
 
 /// Write a remote body after `prefix`, stripping `\r` and indenting every
