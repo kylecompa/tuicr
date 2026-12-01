@@ -990,6 +990,28 @@ pub fn list_open_pull_requests_json(repository: &ForgeRepository, fields: &str) 
         .map_err(|err| map_gh_error(err, &repository.host))
 }
 
+/// One PR of `repository` as `gh pr view <number> --json <fields>` output.
+pub fn view_pull_request_json(
+    repository: &ForgeRepository,
+    number: u64,
+    fields: &str,
+) -> Result<String> {
+    let args: Vec<String> = [
+        "pr",
+        "view",
+        &number.to_string(),
+        "--repo",
+        &gh_repo_arg(repository),
+        "--json",
+        fields,
+    ]
+    .map(String::from)
+    .to_vec();
+    SystemGhRunner
+        .run(&args)
+        .map_err(|err| map_gh_error(err, &repository.host))
+}
+
 fn gh_repo_arg(repository: &ForgeRepository) -> String {
     if repository.host == DEFAULT_GITHUB_HOST {
         repository.slug()

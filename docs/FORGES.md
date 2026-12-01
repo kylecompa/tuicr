@@ -25,7 +25,7 @@ Everything under `src/forge/`. Backends shell out to `gh` (GitHub), `glab` (GitL
 
 **Submit pipeline** (`src/forge/submit.rs`): preflight maps each comment to an inline anchor (path + line + side) by walking displayed hunks → unmappable ones go to the resolver modal (move to summary, or omit) → confirmation modal (warns if head advanced) → post via `gh api --input -` (stdin: multi-comment payloads exceed CLI arg limits; see `GhCommandRunner::run_with_stdin`).
 
-**PR stacks** (`src/stack/github.rs`): `spawn_pr_stack_fetch` runs with every `spawn_pr_threads_fetch` (PR open and reloads), on its own thread and channel (`pr_stack_rx`), never inside `fetch_pr_data` (F7), so it cannot slow or fail an open. It reads one `gh pr list --state open --limit 1000` with branch names, `isCrossRepository`, `changedFiles` and `statusCheckRollup`, and builds the tree in Rust. `poll_pr_stack_events` drops a result for another PR (`same_pr_identity`). GitHub only; the forge traits are unchanged.
+**PR stacks** (`src/stack/github.rs`): `spawn_pr_stack_fetch` runs with every `spawn_pr_threads_fetch` (PR open and reloads), on its own thread and channel (`pr_stack_rx`), never inside `fetch_pr_data` (F7), so it cannot slow or fail an open. It reads one `gh pr list --state open --limit 1000` with branch names and `isCrossRepository`, and builds the tree in Rust. Then it runs one `gh pr view --json changedFiles,statusCheckRollup` per stack PR, in parallel. Never put `statusCheckRollup` or `changedFiles` in the list: in a busy repo, github.com answers it with HTTP 502. `poll_pr_stack_events` drops a result for another PR (`same_pr_identity`). GitHub only; the forge traits are unchanged.
 
 ### Gotchas (forge and PR mode)
 

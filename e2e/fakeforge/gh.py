@@ -1,7 +1,7 @@
 """Fake `gh`: PR open/list, REST (files, commits, compare, contents, reviews), GraphQL.
 
 Fixtures: data/github/. Knobs (env): E2E_VARIANT / E2E_VARIANT_FILE (overlay dir),
-E2E_LIST_ROWS / E2E_LIST_FAIL_ABOVE (PR list size, failing load-more),
+E2E_LIST_ROWS / E2E_LIST_FAIL_ABOVE (PR list size, failing load-more), E2E_LIST_HEAVY_502 (a list with checks fails),
 E2E_HEAD_MODE=once|every (PR head moves while the PR opens), E2E_HOLD_DIR (core).
 """
 
@@ -74,6 +74,9 @@ def pr_list(f: Fake) -> None:
     above = os.environ.get("E2E_LIST_FAIL_ABOVE")
     if above and limit > int(above):
         f.fail("simulated network failure")
+    # E2E_LIST_HEAVY_502=1: a list that asks for every PR's checks times out, like a busy repo on github.com
+    if os.environ.get("E2E_LIST_HEAVY_502") and "statusCheckRollup" in (f.flag("--json") or ""):
+        f.fail("HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)")
     rows = f.load_json("pr_list.json")
     if os.environ.get("E2E_LIST_ROWS"):
         rows = [

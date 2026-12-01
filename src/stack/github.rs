@@ -15,9 +15,12 @@ pub enum GithubStackError {
     Gh(String),
 }
 
-/// The `gh pr list --json` fields the source reads.
-pub const PR_LIST_FIELDS: &str =
-    "number,title,headRefName,baseRefName,isCrossRepository,changedFiles,statusCheckRollup";
+/// The `gh pr list --json` fields the source reads. Only cheap fields: in a
+/// busy repo, a list that asks for every PR's checks fails with HTTP 502.
+pub const PR_LIST_FIELDS: &str = "number,title,headRefName,baseRefName,isCrossRepository";
+
+/// The `gh pr view --json` fields read for each PR in the stack.
+pub const PR_DETAIL_FIELDS: &str = "changedFiles,statusCheckRollup";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +31,12 @@ struct Row {
     base_ref_name: String,
     #[serde(default)]
     is_cross_repository: bool,
+}
+
+/// One PR's `gh pr view --json` details.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Details {
     #[serde(default)]
     changed_files: Option<usize>,
     #[serde(default)]
@@ -85,8 +94,8 @@ pub fn stack_from_rows(
                 base: row.base_ref_name.clone(),
                 head: row.head_ref_name.clone(),
                 state: EntryState::Open,
-                ci: ci_mark(&row.status_check_rollup),
-                files: row.changed_files,
+                ci: None,
+                files: None,
             }
         })
         .collect();
@@ -107,7 +116,36 @@ pub fn detect(
     }
     let output = crate::forge::github::gh::list_open_pull_requests_json(repository, PR_LIST_FIELDS)
         .map_err(|e| GithubStackError::Gh(e.to_string()))?;
-    stack_from_rows(&output, open)
+    let Some((mut stack, start)) = stack_from_rows(&output, open)? else {
+        return Ok(None);
+    };
+    std::thread::scope(|scope| {
+        for entry in stack.entries_mut() {
+            let EntryId::Pr(number) = entry.id else {
+                continue;
+            };
+            scope.spawn(move || {
+                let details = crate::forge::github::gh::view_pull_request_json(
+                    repository,
+                    number,
+                    PR_DETAIL_FIELDS,
+                );
+                // Without details, the row shows no file count and no CI mark.
+                if let Ok(details) = details {
+                    let _ = add_details(entry, &details);
+                }
+            });
+        }
+    });
+    Ok(Some((stack, start)))
+}
+
+/// Set an entry's file count and CI mark from its `gh pr view` details.
+pub fn add_details(entry: &mut StackEntry, output: &str) -> Result<(), GithubStackError> {
+    let details: Details = serde_json::from_str(output)?;
+    entry.files = details.changed_files;
+    entry.ci = ci_mark(&details.status_check_rollup);
+    Ok(())
 }
 
 /// One mark for a PR's checks: failed beats running beats passed.
@@ -146,7 +184,7 @@ mod tests {
     fn pr(n: u64, head: &str, base: &str) -> Value {
         json!({
             "number": n, "title": format!("PR {n}"), "headRefName": head, "baseRefName": base,
-            "isCrossRepository": false, "changedFiles": n, "statusCheckRollup": [],
+            "isCrossRepository": false,
         })
     }
 
@@ -186,7 +224,6 @@ mod tests {
             ["#1 <- main", "#2 <- #1", "#4 <- #1", "#3 <- #2"]
         );
         assert_eq!(stack.entries()[1].title, "PR 2");
-        assert_eq!(stack.entries()[1].files, Some(2));
     }
 
     #[test]
@@ -206,10 +243,12 @@ mod tests {
     #[test]
     fn the_ci_rollup_becomes_one_mark() {
         let with = |checks: Value| {
-            let mut row = pr(2, "b", "a");
-            row["statusCheckRollup"] = checks;
-            let stack = read(&[pr(1, "a", "main"), row], 2).unwrap();
-            stack.entries()[1].ci
+            let mut stack = read(&[pr(1, "a", "main"), pr(2, "b", "a")], 2).unwrap();
+            let entry = &mut stack.entries_mut()[1];
+            let details = json!({"changedFiles": 3, "statusCheckRollup": checks});
+            add_details(entry, &details.to_string()).unwrap();
+            assert_eq!(entry.files, Some(3));
+            entry.ci
         };
         let run = |status: &str, conclusion: &str| json!({"__typename": "CheckRun", "status": status, "conclusion": conclusion});
         assert_eq!(with(json!([])), None);
