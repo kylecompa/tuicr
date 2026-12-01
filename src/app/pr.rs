@@ -1294,6 +1294,9 @@ impl App {
         let head_sha = details.head_sha.clone();
         let show_pr_checks = self.show_pr_checks;
         let show_pr_comments = self.show_pr_comments;
+        // The stack can change whenever the PR does, so detection runs with
+        // every threads fetch: on open and on each reload.
+        self.spawn_pr_stack_fetch(repository.clone(), pr_number);
 
         std::thread::spawn(move || {
             let backend = create_forge_backend(

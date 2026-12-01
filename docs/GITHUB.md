@@ -36,6 +36,15 @@ When you reopen a pull request you have reviewed before, tuicr preselects the co
 your latest submitted review and marks the commits that review already covered with `✓`
 ([KEYBINDINGS.md](KEYBINDINGS.md#inline-commit-selector)).
 
+### Pull request stacks
+
+If the opened PR chains with other open PRs by base branch (its base is another PR's head
+branch, or another PR is based on its head branch), the stack box in the left column shows the
+whole stack, with a CI mark on each row: `✓` passed, `✗` failed, `◌` running. Fork PRs are
+never parents, because they can reuse branch names such as `main`. tuicr does not read GitHub's
+own stacked pull requests or the Graphite stack comment, but the base-branch chain finds both kinds
+of stack. See [KEYBINDINGS.md](KEYBINDINGS.md#stack-box).
+
 ## Submit a review
 
 `:submit` opens a picker with four events:

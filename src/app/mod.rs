@@ -1441,6 +1441,9 @@ pub struct App {
     /// Background-thread channel that delivers remote-thread fetch results.
     /// `Receiver` is only present while a fetch is in flight.
     pub pr_threads_rx: Option<std::sync::mpsc::Receiver<PrThreadsEvent>>,
+    /// Background-thread channel that delivers the open PR's stack, while a
+    /// detection is in flight.
+    pub pr_stack_rx: Option<std::sync::mpsc::Receiver<PrStackFetched>>,
     /// Id of the remote draft comment `dd` asked to delete, while the
     /// confirmation prompt is open.
     pub pending_draft_delete: Option<String>,
@@ -2276,7 +2279,7 @@ mod search;
 mod session;
 pub mod sessions_tab;
 mod stack;
-pub use stack::StackView;
+pub use stack::{PrStackFetched, StackView};
 mod submit;
 mod theme_picker;
 mod tree;

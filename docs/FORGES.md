@@ -25,6 +25,8 @@ Everything under `src/forge/`. Backends shell out to `gh` (GitHub), `glab` (GitL
 
 **Submit pipeline** (`src/forge/submit.rs`): preflight maps each comment to an inline anchor (path + line + side) by walking displayed hunks → unmappable ones go to the resolver modal (move to summary, or omit) → confirmation modal (warns if head advanced) → post via `gh api --input -` (stdin: multi-comment payloads exceed CLI arg limits; see `GhCommandRunner::run_with_stdin`).
 
+**PR stacks** (`src/stack/github.rs`): `spawn_pr_stack_fetch` runs with every `spawn_pr_threads_fetch` (PR open and reloads), on its own thread and channel (`pr_stack_rx`), never inside `fetch_pr_data` (F7), so it cannot slow or fail an open. It reads one `gh pr list --state open --limit 1000` with branch names, `isCrossRepository`, `changedFiles` and `statusCheckRollup`, and builds the tree in Rust. `poll_pr_stack_events` drops a result for another PR (`same_pr_identity`). GitHub only; the forge traits are unchanged.
+
 ### Gotchas (forge and PR mode)
 
 F1. **`gh pr diff` must NOT use `--patch`** (per-commit mbox patches → duplicate file entries). Plain `gh pr diff` is cumulative. Test: `should_not_pass_patch_flag_to_gh_pr_diff`.

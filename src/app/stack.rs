@@ -287,4 +287,58 @@ impl App {
         );
         crate::output::generate_stack_export(&scope, &sections, &self.comment_types, &self.export)
     }
+
+    /// Find the open PR's stack on a background thread. Its own job, so it
+    /// never slows or fails the PR open (FORGES.md F7).
+    pub(in crate::app) fn spawn_pr_stack_fetch(
+        &mut self,
+        repository: crate::forge::traits::ForgeRepository,
+        number: u64,
+    ) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pr_stack_rx = Some(rx);
+        std::thread::spawn(move || {
+            let result =
+                crate::stack::github::detect(&repository, number).map_err(|e| e.to_string());
+            let _ = tx.send(PrStackFetched {
+                repository,
+                number,
+                result,
+            });
+        });
+    }
+
+    /// Apply a finished PR stack detection, unless another PR opened since.
+    pub fn poll_pr_stack_events(&mut self) {
+        let Some(event) = self.pr_stack_rx.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return;
+        };
+        self.pr_stack_rx = None;
+        let current = match &self.diff_source {
+            super::DiffSource::PullRequest(pr) => {
+                let fetched = crate::forge::traits::PrSessionKey {
+                    repository: event.repository,
+                    number: event.number,
+                    head_sha: pr.key.head_sha.clone(),
+                };
+                crate::slug::same_pr_identity(&pr.key, &fetched)
+            }
+            _ => false,
+        };
+        if !current {
+            return;
+        }
+        match event.result {
+            Ok(Some((stack, open))) => self.stack = Some(StackView::new(stack, open)),
+            Ok(None) => self.stack = None,
+            Err(e) => self.set_warning(format!("Could not find the PR stack: {e}")),
+        }
+    }
+}
+
+/// A finished background stack detection for PR `number`.
+pub struct PrStackFetched {
+    repository: crate::forge::traits::ForgeRepository,
+    number: u64,
+    result: std::result::Result<Option<(Stack, EntryId)>, String>,
 }

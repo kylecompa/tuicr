@@ -967,6 +967,29 @@ fn push_hostname(args: &mut Vec<String>, host: &str) {
     }
 }
 
+/// Every open PR of `repository` (up to 1000) as `gh pr list --json
+/// <fields>` output. The stack source reads base and head branch names
+/// from it.
+pub fn list_open_pull_requests_json(repository: &ForgeRepository, fields: &str) -> Result<String> {
+    let args: Vec<String> = [
+        "pr",
+        "list",
+        "--repo",
+        &gh_repo_arg(repository),
+        "--state",
+        "open",
+        "--limit",
+        "1000",
+        "--json",
+        fields,
+    ]
+    .map(String::from)
+    .to_vec();
+    SystemGhRunner
+        .run(&args)
+        .map_err(|err| map_gh_error(err, &repository.host))
+}
+
 fn gh_repo_arg(repository: &ForgeRepository) -> String {
     if repository.host == DEFAULT_GITHUB_HOST {
         repository.slug()

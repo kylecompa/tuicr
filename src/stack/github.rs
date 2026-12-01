@@ -36,18 +36,15 @@ struct Row {
 
 /// Build the stack that holds PR `open` from the open PR list. A PR's parent
 /// is the same-repo PR whose head branch is its base; fork PRs reuse names
-/// like `main`, so they are never parents. `None` when `open` has no parent
-/// and no child.
+/// like `main`, so they are never parents. The chain stops at a base that no
+/// same-repo PR has as its head (usually the default branch). `None` when
+/// `open` has no parent and no child.
 pub fn stack_from_rows(
     output: &str,
     open: u64,
-    default_branch: &str,
 ) -> Result<Option<(Stack, EntryId)>, GithubStackError> {
     let rows: Vec<Row> = serde_json::from_str(output)?;
     let parent = |row: &Row| -> Option<usize> {
-        if row.base_ref_name == default_branch {
-            return None;
-        }
         rows.iter().position(|p| {
             !p.is_cross_repository && p.number != row.number && p.head_ref_name == row.base_ref_name
         })
@@ -94,9 +91,23 @@ pub fn stack_from_rows(
         })
         .collect();
     Ok(Some((
-        Stack::new(entries, default_branch)?,
+        Stack::new(entries, rows[root].base_ref_name.clone())?,
         EntryId::Pr(open),
     )))
+}
+
+/// Find the stack that holds PR `open` in `repository`. This runs `gh`, so
+/// call it off the UI thread. Only GitHub has a stack source.
+pub fn detect(
+    repository: &crate::forge::traits::ForgeRepository,
+    open: u64,
+) -> Result<Option<(Stack, EntryId)>, GithubStackError> {
+    if repository.kind != crate::forge::traits::ForgeKind::GitHub {
+        return Ok(None);
+    }
+    let output = crate::forge::github::gh::list_open_pull_requests_json(repository, PR_LIST_FIELDS)
+        .map_err(|e| GithubStackError::Gh(e.to_string()))?;
+    stack_from_rows(&output, open)
 }
 
 /// One mark for a PR's checks: failed beats running beats passed.
@@ -140,7 +151,7 @@ mod tests {
     }
 
     fn read(rows: &[Value], open: u64) -> Option<Stack> {
-        stack_from_rows(&Value::Array(rows.to_vec()).to_string(), open, "main")
+        stack_from_rows(&Value::Array(rows.to_vec()).to_string(), open)
             .unwrap()
             .map(|(stack, start)| {
                 assert_eq!(start, EntryId::Pr(open));
