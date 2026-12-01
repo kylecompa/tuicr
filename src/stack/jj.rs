@@ -14,6 +14,8 @@ pub enum JjStackError {
     Stack(#[from] StackError),
     #[error("the stack view cannot show a merge commit; review it by bookmark or by commit")]
     Merge,
+    #[error("no stack: trunk() did not resolve; set revset-aliases.\"trunk()\" in your jj config")]
+    TrunkNotFound,
 }
 
 /// One row of the `jj log` template, newest first.
@@ -23,6 +25,7 @@ struct Row {
     parents: Vec<String>,
     bookmarks: Vec<String>,
     base: bool,
+    root: bool,
 }
 
 /// Build the stack from `jj log` rows. Each commit with a bookmark closes a
@@ -35,6 +38,9 @@ fn stack_from_rows(output: &str) -> Result<Option<Stack>, JjStackError> {
     let Some(base) = rows.iter().find(|r| r.base) else {
         return Ok(None);
     };
+    if base.root {
+        return Err(JjStackError::TrunkNotFound);
+    }
     if rows.iter().any(|r| !r.base && r.parents.len() > 1) {
         return Err(JjStackError::Merge);
     }
@@ -167,7 +173,21 @@ mod tests {
     fn a_merge_in_the_stack_is_an_error() {
         let mut merge = row("c3", "c1", &["b"]);
         merge["parents"] = json!(["c1", "c2"]);
-        let rows = [merge, row("c2", "m", &[]), row("c1", "m", &["a"]), base("m")];
+        let rows = [
+            merge,
+            row("c2", "m", &[]),
+            row("c1", "m", &["a"]),
+            base("m"),
+        ];
         assert!(matches!(read(&rows), Err(JjStackError::Merge)));
+    }
+
+    /// jj falls back to `root()` when `trunk()` does not resolve.
+    #[test]
+    fn a_base_on_the_root_commit_means_trunk_was_not_found() {
+        let mut root = base("zzzz");
+        root["root"] = json!(true);
+        let rows = [row("c1", "zzzz", &["a"]), root];
+        assert!(matches!(read(&rows), Err(JjStackError::TrunkNotFound)));
     }
 }
