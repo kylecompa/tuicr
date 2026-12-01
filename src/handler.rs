@@ -75,6 +75,7 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     CommandSpec::new(&["set commits"], CommandKind::SetCommitsVisible(true)),
     CommandSpec::new(&["set nocommits"], CommandKind::SetCommitsVisible(false)),
     CommandSpec::new(&["set commits!"], CommandKind::ToggleCommits),
+    CommandSpec::new(&["set stack!"], CommandKind::ToggleStack),
     CommandSpec::new(&["set reviewed"], CommandKind::SetShowReviewed(true)),
     CommandSpec::new(&["set noreviewed"], CommandKind::SetShowReviewed(false)),
     CommandSpec::new(
@@ -179,6 +180,7 @@ enum CommandKind {
     SetVim(bool),
     SetCommitsVisible(bool),
     ToggleCommits,
+    ToggleStack,
     SetShowReviewed(bool),
     ToggleShowReviewed,
     SetMinimalUi(bool),
@@ -394,6 +396,10 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             // `<leader>s` toggles the commit selector pane.
             KeyCode::Char('s') => {
                 app.toggle_commit_selector();
+                return false;
+            }
+            KeyCode::Char('t') => {
+                app.toggle_stack_box();
                 return false;
             }
             KeyCode::Char('f') => {
@@ -1580,6 +1586,10 @@ fn dispatch_command(app: &mut App, kind: CommandKind) -> CommandAfterDispatch {
         }
         CommandKind::ToggleCommits => {
             app.toggle_commit_selector();
+            CommandAfterDispatch::ExitCommandMode
+        }
+        CommandKind::ToggleStack => {
+            app.toggle_stack_box();
             CommandAfterDispatch::ExitCommandMode
         }
         CommandKind::SetShowReviewed(show) => {

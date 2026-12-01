@@ -160,6 +160,7 @@ considers files that pass the active filters.
 | `<leader>e` | Toggle file list visibility |
 | `<leader>f` | Toggle single-file view (also `:focus` / `:f`) |
 | `<leader>s` | Toggle commit selector visibility (also `:set commits!`) |
+| `<leader>t` | Toggle the stack box of a `tuicr --stack` review (also `:set stack!`) |
 | `<leader>n` | Toggle relative line numbers (also `:set relativenumber!`) |
 | `Enter` | Select file (when file list is focused) |
 
@@ -320,6 +321,7 @@ In command mode,
 | `:set commits` | Show inline commit selector |
 | `:set nocommits` | Hide inline commit selector |
 | `:set commits!` | Toggle inline commit selector |
+| `:set stack!` | Toggle the stack box |
 | `:set reviewed` | Show files already marked reviewed |
 | `:set noreviewed` | Hide files already marked reviewed |
 | `:set reviewed!` / `:reviewed` | Toggle files already marked reviewed |

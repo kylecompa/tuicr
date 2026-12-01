@@ -291,6 +291,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                format!("  {leader}t        "),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Toggle the stack box (also `:set stack!`)"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 format!("  {leader}f        "),
                 Style::default().add_modifier(Modifier::BOLD),
             ),
@@ -1072,6 +1079,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
                 Style::default().add_modifier(Modifier::BOLD),
             ),
             Span::raw("  Toggle inline commit selector"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :set stack!",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("  Toggle the stack box"),
         ]),
         Line::from(vec![
             Span::styled(
