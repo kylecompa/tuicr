@@ -1,6 +1,6 @@
 //! The open stack: which entry is open and whether the stack box shows.
 
-use super::{App, CommitSelectionStart};
+use super::{App, CommitSelectionStart, InputMode};
 use crate::error::Result;
 use crate::stack::{EntryId, Stack};
 
@@ -110,6 +110,17 @@ impl App {
         match next {
             Some(id) => self.open_stack_entry(&id),
             None => Ok(()),
+        }
+    }
+
+    /// `S` / `:stack`: pick an entry from a popup that lists titles.
+    pub fn open_stack_picker(&mut self) {
+        match self.stack.as_mut() {
+            Some(view) => {
+                view.cursor = view.open.clone();
+                self.input_mode = InputMode::StackPicker;
+            }
+            None => self.set_message("No stack open: use tuicr --stack or :stack <bookmark>"),
         }
     }
 }

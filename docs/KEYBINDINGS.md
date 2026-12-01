@@ -323,6 +323,7 @@ In command mode,
 | `:set nocommits` | Hide inline commit selector |
 | `:set commits!` | Toggle inline commit selector |
 | `:set stack!` | Toggle the stack box |
+| `:stack` | Open the stack picker |
 | `:set reviewed` | Show files already marked reviewed |
 | `:set noreviewed` | Hide files already marked reviewed |
 | `:set reviewed!` / `:reviewed` | Toggle files already marked reviewed |
@@ -452,6 +453,7 @@ cumulative diff with the commit pane hidden. `<leader>s` shows the pane.
 | `j` / `k` | Move the cursor (stack box focused) |
 | `Enter` | Open the entry under the cursor |
 | `<leader>t` | Hide or show the box (also `:set stack!`) |
+| `S` | Open the stack picker: one row per entry, with its title (also `:stack`) |
 
 Moving to another entry saves the current review, the same as switching targets.
 

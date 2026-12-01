@@ -125,6 +125,43 @@ fn row_text(view: &crate::app::StackView, row: &StackRow, width: usize) -> Strin
     format!("{} {label}{}{ci}", row.graph, " ".repeat(pad))
 }
 
+/// The `S` / `:stack` popup: one row per entry in stack box order, with its
+/// title.
+pub fn render_stack_picker(frame: &mut Frame, app: &App) {
+    let Some(view) = app.stack.as_ref() else {
+        return;
+    };
+    let theme = &app.theme;
+    let area = crate::ui::app_layout::centered_rect(70, 50, app.diff_area.unwrap_or(frame.area()));
+    frame.render_widget(ratatui::widgets::Clear, area);
+    let rows = view.stack.rows(Some(&view.open));
+    let entries: Vec<&crate::stack::StackEntry> = rows
+        .iter()
+        .filter_map(|r| r.entry)
+        .map(|i| &view.stack.entries()[i])
+        .collect();
+    let label_width = entries.iter().map(|e| e.label.width()).max().unwrap_or(0);
+    let lines: Vec<Line> = entries
+        .iter()
+        .map(|e| {
+            let glyph = if e.id == view.open { '◉' } else { '○' };
+            let pad = " ".repeat(label_width - e.label.width());
+            let line = Line::raw(format!("{glyph} {}{pad}  {}", e.label, e.title));
+            if e.id == view.cursor {
+                line.style(styles::selected_style(theme))
+            } else {
+                line
+            }
+        })
+        .collect();
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Stack entries ")
+        .style(styles::popup_style(theme))
+        .border_style(styles::border_style(theme, true));
+    frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

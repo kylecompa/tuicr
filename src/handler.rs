@@ -76,6 +76,7 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     CommandSpec::new(&["set nocommits"], CommandKind::SetCommitsVisible(false)),
     CommandSpec::new(&["set commits!"], CommandKind::ToggleCommits),
     CommandSpec::new(&["set stack!"], CommandKind::ToggleStack),
+    CommandSpec::new(&["stack"], CommandKind::StackPicker),
     CommandSpec::new(&["set reviewed"], CommandKind::SetShowReviewed(true)),
     CommandSpec::new(&["set noreviewed"], CommandKind::SetShowReviewed(false)),
     CommandSpec::new(
@@ -181,6 +182,7 @@ enum CommandKind {
     SetCommitsVisible(bool),
     ToggleCommits,
     ToggleStack,
+    StackPicker,
     SetShowReviewed(bool),
     ToggleShowReviewed,
     SetMinimalUi(bool),
@@ -660,6 +662,7 @@ pub fn dispatch_action(app: &mut App, action: Action) {
         InputMode::SubmitActionPicker => handle_submit_action_picker_action(app, action),
         InputMode::ThemePicker => handle_theme_picker_action(app, action),
         InputMode::FilePicker => handle_file_picker_action(app, action),
+        InputMode::StackPicker => handle_stack_picker_action(app, action),
         InputMode::Normal => handle_normal_action(app, action),
     }
 }
@@ -1609,6 +1612,11 @@ fn dispatch_command(app: &mut App, kind: CommandKind) -> CommandAfterDispatch {
             app.toggle_stack_box();
             CommandAfterDispatch::ExitCommandMode
         }
+        CommandKind::StackPicker => {
+            app.exit_command_mode();
+            app.open_stack_picker();
+            CommandAfterDispatch::KeepMode
+        }
         CommandKind::SetShowReviewed(show) => {
             app.set_show_reviewed(show);
             CommandAfterDispatch::ExitCommandMode
@@ -2303,6 +2311,23 @@ fn handle_file_tree_prompt_action(app: &mut App, action: Action) {
     }
 }
 
+/// `j`/`k` move the stack picker's cursor, `Enter` opens that entry and
+/// `Esc` closes the picker.
+fn handle_stack_picker_action(app: &mut App, action: Action) {
+    match action {
+        Action::CursorDown(n) => app.move_stack_cursor(n as isize),
+        Action::CursorUp(n) => app.move_stack_cursor(-(n as isize)),
+        Action::SubmitInput => {
+            app.input_mode = InputMode::Normal;
+            if let Err(e) = app.open_stack_cursor() {
+                app.set_error(format!("Failed to open stack entry: {e}"));
+            }
+        }
+        Action::ExitMode => app.input_mode = InputMode::Normal,
+        _ => {}
+    }
+}
+
 /// Handle actions in `InputMode::FilePicker`, with the same draft gate as
 /// `handle_theme_picker_action`.
 pub fn handle_file_picker_action(app: &mut App, action: Action) {
@@ -2574,6 +2599,7 @@ fn handle_shared_normal_action(app: &mut App, action: Action) {
             app.collapse_all_dirs();
             app.set_message("All directories collapsed");
         }
+        Action::OpenStackPicker => app.open_stack_picker(),
         Action::ToggleHelp => app.toggle_help(),
         Action::EnterCommandMode => app.enter_command_mode(),
         Action::EnterSearchMode => app.enter_search_mode(),

@@ -297,6 +297,7 @@ fn review_pane() -> Vec<Row> {
         bind([ch('[')], A::PrevHunk),
         bind([ch('m')], A::NextComment),
         bind([ch('M')], A::PrevComment),
+        bind([ch('S')], A::OpenStackPicker),
         bind([ch(')')], A::CycleCommitNext),
         bind([ch('(')], A::CycleCommitPrev),
         bind([code(Tab)], A::ToggleFocus),

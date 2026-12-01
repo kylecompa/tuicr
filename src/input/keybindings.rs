@@ -170,6 +170,8 @@ pub enum Action {
     ThemePickerFilter,
     /// `/` inside the file picker — open its filter prompt.
     FilePickerFilter,
+    /// `S` — open the stack picker.
+    OpenStackPicker,
 
     // No-op
     None,
@@ -217,6 +219,7 @@ pub fn map_key_to_action_with_q_quits(
         InputMode::SubmitActionPicker => map_submit_action_picker_mode_with_q_quits(key, q_quits),
         InputMode::ThemePicker => map_theme_picker_mode(key),
         InputMode::FilePicker => map_file_picker_mode(key),
+        InputMode::StackPicker => map_file_picker_mode(key),
     }
 }
 
@@ -262,6 +265,7 @@ fn map_normal_mode_with_q_quits(key: KeyEvent, leader_key: char, q_quits: bool) 
         (KeyCode::Char('['), _) => Action::PrevHunk,
         (KeyCode::Char('m'), KeyModifiers::NONE) => Action::NextComment,
         (KeyCode::Char('M'), _) => Action::PrevComment,
+        (KeyCode::Char('S'), _) => Action::OpenStackPicker,
         (KeyCode::Char(')'), _) => Action::CycleCommitNext,
         (KeyCode::Char('('), _) => Action::CycleCommitPrev,
 

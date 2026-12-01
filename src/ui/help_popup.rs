@@ -305,6 +305,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                "  S          ",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Open the stack picker (also `:stack`)"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 format!("  {leader}f        "),
                 Style::default().add_modifier(Modifier::BOLD),
             ),

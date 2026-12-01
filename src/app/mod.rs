@@ -623,6 +623,8 @@ pub enum InputMode {
     /// the file-tree filters; `Enter` jumps to the selected one, and `/`
     /// opens a filter draft the same way the theme picker does.
     FilePicker,
+    /// Stack picker opened by `S` or `:stack`: one row per stack entry.
+    StackPicker,
 }
 
 /// CommandCompletionState keeps one Tab-completion run anchored to the text
