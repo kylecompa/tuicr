@@ -48,7 +48,7 @@ def handle(f: Fake) -> None:
     if argv[:2] == ["pr", "view"]:
         return pr_view(f)
     if argv[:2] == ["pr", "diff"]:
-        f.serve("pr_diff.patch")
+        f.serve(numbered(f, "pr_diff.patch", argv[2]))
     if argv[:1] != ["api"]:
         f.unexpected("unsupported gh command")
     if "--jq" in argv:  # tuicr's fork-parent probe: `api repos/o/r --jq {parent:...}`
@@ -112,7 +112,7 @@ def data_calls_so_far(f: Fake) -> int:
 def pr_view(f: Fake) -> None:
     mode = os.environ.get("E2E_HEAD_MODE")
     if not mode:
-        f.serve("pr_view.json")
+        f.serve(numbered(f, "pr_view.json", f.argv[2]))
     # once: head A (2222..) until the first data call, then 4444..;
     # every: a new head after every data call (a push racing PR open)
     n = data_calls_so_far(f)
@@ -122,6 +122,13 @@ def pr_view(f: Fake) -> None:
     else:
         body["headRefOid"] = ("%x" % (n % 16)) * 40 if n else "2" * 40
     f.out(json.dumps(body) + "\n")
+
+
+def numbered(f: Fake, rel: str, number: str) -> str:
+    """`<stem>_<number><ext>` when the fixture exists (a variant serving several PRs, e.g. a PR stack), else `rel`."""
+    stem, ext = os.path.splitext(rel)
+    alt = f"{stem}_{number}{ext}"
+    return alt if f.has(alt) else rel
 
 
 def fixture_name(rel: str) -> str:
@@ -166,10 +173,10 @@ def rest(f: Fake, endpoint: str) -> None:
         f.unexpected(f"unexpected {method} to {path}")
     base, _, query = path.partition("?")
     first_page = f.page(query) == "1"
-    if re.fullmatch(r"pulls/\d+/files", base):
-        f.serve("files.json") if first_page else f.out("[]\n")
-    if re.fullmatch(r"pulls/\d+/commits", base):
-        f.serve("commits.json") if first_page else f.out("[]\n")
+    if m := re.fullmatch(r"pulls/(\d+)/files", base):
+        f.serve(numbered(f, "files.json", m.group(1))) if first_page else f.out("[]\n")
+    if m := re.fullmatch(r"pulls/(\d+)/commits", base):
+        f.serve(numbered(f, "commits.json", m.group(1))) if first_page else f.out("[]\n")
     if base.startswith("compare/"):
         # Range-specific answers: <variant>/compare_end_<end-sha>.{json,patch}; fallback to the PR-wide files.
         end = base[len("compare/") :].split("...")[-1]
