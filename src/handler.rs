@@ -1721,6 +1721,14 @@ fn dispatch_command(app: &mut App, kind: CommandKind) -> CommandAfterDispatch {
 }
 
 fn reload_review(app: &mut App) {
+    // A jj stack entry's commits change on rebase or amend: find the stack
+    // again and open the entry's new head, seeded from its session.
+    if app.has_jj_stack() {
+        if let Err(e) = app.reload_jj_stack() {
+            app.set_error(format!("Reload failed: {e}"));
+        }
+        return;
+    }
     let comment_reload = app.reload_persisted_session_if_changed(true);
     if matches!(app.diff_source, app::DiffSource::PullRequest(_)) {
         if let Err(e) = comment_reload {

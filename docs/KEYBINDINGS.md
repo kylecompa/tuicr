@@ -457,7 +457,9 @@ cumulative diff with the commit pane hidden. `<leader>s` shows the pane.
 | `<leader>t` | Hide or show the box (also `:set stack!`) |
 | `S` | Open the stack picker: one row per entry, with its title (also `:stack`) |
 
-Moving to another entry saves the current review, the same as switching targets.
+Moving to another entry saves the current review, the same as switching targets. In a jj stack,
+`:e` finds the stack again and opens the open entry at its current head, so a rebase or an amend
+shows up. Comments and unchanged reviewed files carry over from the entry's previous session.
 
 ## Inline commit selector
 

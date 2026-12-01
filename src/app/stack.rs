@@ -338,6 +338,46 @@ impl App {
         }
     }
 
+    /// Whether a jj stack is open (its open entry is not a PR).
+    pub fn has_jj_stack(&self) -> bool {
+        self.stack
+            .as_ref()
+            .is_some_and(|view| !matches!(view.open, EntryId::Pr(_)))
+    }
+
+    /// `:e` in a jj stack review: find the stack again and open the open
+    /// entry at its current head. The open entry and the cursor stay on the
+    /// same entries by identity. An open entry that left the stack stays
+    /// open, with a message.
+    pub fn reload_jj_stack(&mut self) -> Result<()> {
+        let Some(view) = &self.stack else {
+            return Ok(());
+        };
+        let (open, cursor) = (view.open.clone(), view.cursor.clone());
+        let bookmark = match &open {
+            EntryId::Bookmark(name) => Some(name.clone()),
+            _ => None,
+        };
+        let found = self.with_local_vcs(|app| {
+            crate::stack::jj::detect(&app.vcs_info.root_path, bookmark.as_deref())
+                .map_err(|e| TuicrError::VcsCommand(e.to_string()))
+        });
+        let found = match found {
+            Ok(Some(found)) if found.stack.entries().iter().any(|e| e.id == open) => found,
+            Ok(_) | Err(TuicrError::VcsCommand(_)) => {
+                self.set_message("The open entry is not in the stack anymore");
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        let mut view = StackView::new(found.stack, open.clone());
+        if view.stack.entries().iter().any(|e| e.id == cursor) {
+            view.cursor = cursor;
+        }
+        self.stack = Some(view);
+        self.open_stack_entry(&open)
+    }
+
     /// Open PR `number` of the stack, in the open PR's repository. The PR
     /// opens in the background; `apply_pr_commit_selector` opens it whole,
     /// and the stack detection that follows marks it open.
