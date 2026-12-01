@@ -43,7 +43,9 @@ branch, or another PR is based on its head branch), the stack box in the left co
 whole stack, with a CI mark on each row: `✓` passed, `✗` failed, `◌` running. Fork PRs are
 never parents, because they can reuse branch names such as `main`. tuicr does not read GitHub's
 own stacked pull requests or the Graphite stack comment, but the base-branch chain finds both kinds
-of stack. See [KEYBINDINGS.md](KEYBINDINGS.md#stack-box).
+of stack. Moving to another PR of the stack (`<leader>]`, `<leader>[`, `S`, or the box) opens it
+as a whole review: every commit selected and the commit pane hidden, with no narrowing to commits
+since your last review. `<leader>s` shows the pane. See [KEYBINDINGS.md](KEYBINDINGS.md#stack-box).
 
 ## Submit a review
 

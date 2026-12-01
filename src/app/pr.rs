@@ -1132,7 +1132,11 @@ impl App {
     /// rendering and pumping events; the resulting `PrOpenEvent::Done` is
     /// drained in `poll_pr_open_events` where parsing happens and PR mode
     /// is entered.
-    fn spawn_pr_open(&mut self, repository: &crate::forge::traits::ForgeRepository, number: u64) {
+    pub(in crate::app) fn spawn_pr_open(
+        &mut self,
+        repository: &crate::forge::traits::ForgeRepository,
+        number: u64,
+    ) {
         use crate::forge::pr_open::fetch_pr_data;
         use crate::forge::traits::PullRequestTarget;
 

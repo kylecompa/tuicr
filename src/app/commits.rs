@@ -53,6 +53,16 @@ impl App {
         self.commit_list_scroll_offset = 0;
         self.visible_commit_count = mapped.len();
         self.has_more_commit = false;
+        // A stack entry opens whole: every commit, pane hidden, no narrowing.
+        if self.pr_is_stack_entry() {
+            self.show_commit_selector = false;
+            if self.focused_panel == FocusedPanel::CommitSelector {
+                self.focused_panel = FocusedPanel::Diff;
+            }
+            self.commit_selection_range = Some((0, mapped.len() - 1));
+            self.review_commits = mapped;
+            return None;
+        }
         self.show_commit_selector = self.show_commits_on_open;
         if !self.show_commit_selector && self.focused_panel == FocusedPanel::CommitSelector {
             self.focused_panel = FocusedPanel::Diff;

@@ -119,6 +119,9 @@ impl App {
     /// Open stack entry `id` as one cumulative diff. Like any local switch,
     /// this saves the current review once the new diff has loaded.
     pub fn open_stack_entry(&mut self, id: &EntryId) -> Result<()> {
+        if let EntryId::Pr(number) = id {
+            return self.open_pr_stack_entry(*number);
+        }
         let Some(entry) = self
             .stack
             .as_ref()
@@ -333,6 +336,33 @@ impl App {
             Ok(None) => self.stack = None,
             Err(e) => self.set_warning(format!("Could not find the PR stack: {e}")),
         }
+    }
+
+    /// Open PR `number` of the stack, in the open PR's repository. The PR
+    /// opens in the background; `apply_pr_commit_selector` opens it whole,
+    /// and the stack detection that follows marks it open.
+    fn open_pr_stack_entry(&mut self, number: u64) -> Result<()> {
+        let super::DiffSource::PullRequest(pr) = &self.diff_source else {
+            return Ok(());
+        };
+        if self.pr_open_state.is_some() {
+            self.set_message("A pull request is already opening");
+            return Ok(());
+        }
+        let repository = pr.key.repository.clone();
+        self.spawn_pr_open(&repository, number);
+        Ok(())
+    }
+
+    /// Whether the open PR is an entry of the open stack.
+    pub(in crate::app) fn pr_is_stack_entry(&self) -> bool {
+        let super::DiffSource::PullRequest(pr) = &self.diff_source else {
+            return false;
+        };
+        let id = EntryId::Pr(pr.key.number);
+        self.stack
+            .as_ref()
+            .is_some_and(|view| view.stack.entries().iter().any(|e| e.id == id))
     }
 }
 
