@@ -95,6 +95,53 @@ impl Stack {
     pub fn entries(&self) -> &[StackEntry] {
         &self.entries
     }
+
+    /// The rows of the stack box, drawn like `jj log`: the top of the stack
+    /// first and a trunk row last. The first child continues its parent's
+    /// lane, and each other child gets a side lane closed by `├─╯`.
+    pub fn rows(&self, open: Option<&EntryId>) -> Vec<StackRow> {
+        let mut rows = Vec::new();
+        self.walk(self.root, "", open, &mut rows);
+        rows.push(StackRow {
+            graph: format!("◆ {}", self.trunk),
+            entry: None,
+        });
+        rows
+    }
+
+    fn walk(&self, i: usize, lane: &str, open: Option<&EntryId>, rows: &mut Vec<StackRow>) {
+        let (first, sides) = match self.children[i].split_first() {
+            Some((first, sides)) => (Some(*first), sides),
+            None => (None, &[][..]),
+        };
+        if let Some(first) = first {
+            self.walk(first, lane, open, rows);
+        }
+        for &side in sides {
+            self.walk(side, &format!("{lane}│ "), open, rows);
+            rows.push(StackRow {
+                graph: format!("{lane}├─╯"),
+                entry: None,
+            });
+        }
+        let glyph = if open == Some(&self.entries[i].id) {
+            '◉'
+        } else {
+            '○'
+        };
+        rows.push(StackRow {
+            graph: format!("{lane}{glyph}"),
+            entry: Some(i),
+        });
+    }
+}
+
+/// One row of the stack box. `entry` indexes `Stack::entries`, and is `None`
+/// for connector and trunk rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StackRow {
+    pub graph: String,
+    pub entry: Option<usize>,
 }
 
 #[cfg(test)]
@@ -135,6 +182,51 @@ mod tests {
                 "main"
             ),
             Err(StackError::Unreachable(EntryId::Bookmark("b".into())))
+        );
+    }
+
+    /// The spec's example: #102 and #101 each have a second child.
+    #[test]
+    fn rows_draw_the_tree_like_jj_log() {
+        let pr = |n: u64, parent: Option<u64>| StackEntry {
+            id: EntryId::Pr(n),
+            label: format!("#{n}"),
+            parent: parent.map(EntryId::Pr),
+            ..entry("", None)
+        };
+        let stack = Stack::new(
+            vec![
+                pr(101, None),
+                pr(102, Some(101)),
+                pr(103, Some(102)),
+                pr(104, Some(103)),
+                pr(105, Some(102)),
+                pr(106, Some(101)),
+            ],
+            "main",
+        )
+        .unwrap();
+        let drawn: Vec<String> = stack
+            .rows(Some(&EntryId::Pr(102)))
+            .iter()
+            .map(|r| match r.entry {
+                Some(i) => format!("{} {}", r.graph, stack.entries()[i].label),
+                None => r.graph.clone(),
+            })
+            .collect();
+        assert_eq!(
+            drawn,
+            [
+                "○ #104",
+                "○ #103",
+                "│ ○ #105",
+                "├─╯",
+                "◉ #102",
+                "│ ○ #106",
+                "├─╯",
+                "○ #101",
+                "◆ main",
+            ]
         );
     }
 }
