@@ -39,3 +39,102 @@ pub struct StackEntry {
     pub state: EntryState,
     pub ci: Option<CiStatus>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StackError {
+    #[error("a stack needs exactly one root entry")]
+    NotOneRoot,
+    #[error("parent {0:?} is not in the stack")]
+    UnknownParent(EntryId),
+    #[error("{0:?} is not reachable from the root")]
+    Unreachable(EntryId),
+}
+
+/// A tree of stack entries. Children keep the order the source gave them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stack {
+    entries: Vec<StackEntry>,
+    children: Vec<Vec<usize>>,
+    root: usize,
+    trunk: String,
+}
+
+impl Stack {
+    pub fn new(entries: Vec<StackEntry>, trunk: impl Into<String>) -> Result<Self, StackError> {
+        let index = |id: &EntryId| entries.iter().position(|e| &e.id == id);
+        let mut roots = Vec::new();
+        let mut children = vec![Vec::new(); entries.len()];
+        for (i, e) in entries.iter().enumerate() {
+            match &e.parent {
+                None => roots.push(i),
+                Some(p) => {
+                    children[index(p).ok_or_else(|| StackError::UnknownParent(p.clone()))?].push(i)
+                }
+            }
+        }
+        let [root] = roots[..] else {
+            return Err(StackError::NotOneRoot);
+        };
+        let mut seen = vec![false; entries.len()];
+        let mut todo = vec![root];
+        while let Some(i) = todo.pop() {
+            seen[i] = true;
+            todo.extend(&children[i]);
+        }
+        if let Some(i) = seen.iter().position(|s| !s) {
+            return Err(StackError::Unreachable(entries[i].id.clone()));
+        }
+        Ok(Self {
+            entries,
+            children,
+            root,
+            trunk: trunk.into(),
+        })
+    }
+
+    pub fn entries(&self) -> &[StackEntry] {
+        &self.entries
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(super) fn entry(name: &str, parent: Option<&str>) -> StackEntry {
+        StackEntry {
+            id: EntryId::Bookmark(name.to_string()),
+            label: name.to_string(),
+            parent: parent.map(|p| EntryId::Bookmark(p.to_string())),
+            base: String::new(),
+            head: String::new(),
+            state: EntryState::Open,
+            ci: None,
+        }
+    }
+
+    #[test]
+    fn a_stack_needs_exactly_one_root_and_known_parents() {
+        assert!(Stack::new(vec![entry("a", None), entry("b", Some("a"))], "main").is_ok());
+        assert_eq!(
+            Stack::new(vec![entry("a", None), entry("b", None)], "main"),
+            Err(StackError::NotOneRoot)
+        );
+        assert_eq!(
+            Stack::new(vec![entry("a", None), entry("b", Some("x"))], "main"),
+            Err(StackError::UnknownParent(EntryId::Bookmark("x".into())))
+        );
+        // b and c point at each other, so neither is reachable from a.
+        assert_eq!(
+            Stack::new(
+                vec![
+                    entry("a", None),
+                    entry("b", Some("c")),
+                    entry("c", Some("b"))
+                ],
+                "main"
+            ),
+            Err(StackError::Unreachable(EntryId::Bookmark("b".into())))
+        );
+    }
+}
