@@ -243,25 +243,31 @@ impl App {
                     None => continue,
                 }
             };
-            let changes = crate::vcs::jj::run_jj_command(
-                &root,
-                [
-                    "log",
-                    "--no-graph",
-                    "--reversed",
-                    "-r",
-                    &format!("{}..{}", entry.base, entry.head),
-                    "-T",
-                    "change_id.short() ++ \"\\n\"",
-                ],
-            )?;
-            let changes: Vec<&str> = changes.lines().collect();
-            let heading = format!(
-                "Bookmark {} (on {}, changes {})",
-                entry.label,
-                label(&entry.parent),
-                changes.join(", ")
-            );
+            let heading = match entry.id {
+                // A PR heading names the number, the title and the head branch.
+                EntryId::Pr(_) => format!("PR {}: {} ({})", entry.label, entry.title, entry.head),
+                _ => {
+                    let changes = crate::vcs::jj::run_jj_command(
+                        &root,
+                        [
+                            "log",
+                            "--no-graph",
+                            "--reversed",
+                            "-r",
+                            &format!("{}..{}", entry.base, entry.head),
+                            "-T",
+                            "change_id.short() ++ \"\\n\"",
+                        ],
+                    )?;
+                    let changes: Vec<&str> = changes.lines().collect();
+                    format!(
+                        "Bookmark {} (on {}, changes {})",
+                        entry.label,
+                        label(&entry.parent),
+                        changes.join(", ")
+                    )
+                }
+            };
             let source = crate::app::DiffSource::CommitRange(vec![entry.head.clone()]);
             owned.push((entry.id == view.open, heading, session, source));
         }
@@ -284,10 +290,16 @@ impl App {
             .iter()
             .find(|e| e.id == view.open)
             .map_or("?", |e| e.label.as_str());
-        let scope = format!(
-            "Reviewing the jj stack on {open_label} ({} bookmarks)",
-            entries.len()
-        );
+        let scope = match view.open {
+            EntryId::Pr(_) => format!(
+                "Reviewing the PR stack on {open_label} ({} PRs)",
+                entries.len()
+            ),
+            _ => format!(
+                "Reviewing the jj stack on {open_label} ({} bookmarks)",
+                entries.len()
+            ),
+        };
         crate::output::generate_stack_export(&scope, &sections, &self.comment_types, &self.export)
     }
 
