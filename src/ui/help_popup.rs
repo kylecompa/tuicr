@@ -1103,6 +1103,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                "  :stack <bookmark>",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("  Open the jj stack that holds a bookmark"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 "  :set reviewed",
                 Style::default().add_modifier(Modifier::BOLD),
             ),

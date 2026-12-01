@@ -324,6 +324,7 @@ In command mode,
 | `:set commits!` | Toggle inline commit selector |
 | `:set stack!` | Toggle the stack box |
 | `:stack` | Open the stack picker |
+| `:stack <bookmark>` | Open the jj stack that holds `<bookmark>`, at that bookmark |
 | `:set reviewed` | Show files already marked reviewed |
 | `:set noreviewed` | Hide files already marked reviewed |
 | `:set reviewed!` / `:reviewed` | Toggle files already marked reviewed |

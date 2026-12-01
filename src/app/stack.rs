@@ -1,8 +1,9 @@
 //! The open stack: which entry is open and whether the stack box shows.
 
 use super::{App, CommitSelectionStart, InputMode};
-use crate::error::Result;
+use crate::error::{Result, TuicrError};
 use crate::stack::{EntryId, Stack};
+use crate::vcs::traits::VcsType;
 
 /// A stack and the entry the review shows. `cursor` is the stack box's
 /// selected entry and `scroll` its first visible row.
@@ -122,5 +123,32 @@ impl App {
             }
             None => self.set_message("No stack open: use tuicr --stack or :stack <bookmark>"),
         }
+    }
+
+    /// `:stack <bookmark>`: find the jj stack that holds `bookmark` and open
+    /// that bookmark's entry.
+    pub fn open_bookmark_stack(&mut self, bookmark: &str) -> Result<()> {
+        let found = self.with_local_vcs(|app| {
+            if app.vcs_info.vcs_type != VcsType::Jujutsu {
+                return Err(TuicrError::UnsupportedOperation(
+                    "stacks need a jj repository".into(),
+                ));
+            }
+            crate::stack::jj::detect(&app.vcs_info.root_path, Some(bookmark))
+                .map_err(|e| TuicrError::VcsCommand(e.to_string()))
+        })?;
+        let Some(found) = found else {
+            self.set_message(format!("No stack holds bookmark {bookmark}"));
+            return Ok(());
+        };
+        let start = found.start.clone();
+        let previous = self
+            .stack
+            .replace(StackView::new(found.stack, start.clone()));
+        let opened = self.open_stack_entry(&start);
+        if opened.is_err() {
+            self.stack = previous;
+        }
+        opened
     }
 }

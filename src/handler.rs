@@ -1302,6 +1302,11 @@ pub fn handle_command_action(app: &mut App, action: Action) {
             } else if let Some(path) = file_command_path(&cmd) {
                 handle_export_to_file(app, path);
                 CommandAfterDispatch::ExitCommandMode
+            } else if let Some(bookmark) = cmd.strip_prefix("stack ") {
+                if let Err(e) = app.open_bookmark_stack(bookmark.trim()) {
+                    app.set_error(format!("Failed to open stack: {e}"));
+                }
+                CommandAfterDispatch::ExitCommandMode
             } else if let Some(name) = cmd.strip_prefix("theme ") {
                 let name = name.trim();
                 if name.is_empty() {
