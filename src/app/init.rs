@@ -626,6 +626,8 @@ impl App {
             pending_confirm: None,
             supports_keyboard_enhancement: false,
             show_file_list: true,
+            stack: None,
+            show_stack: true,
             minimal_ui: false,
             pending_minimal_ui_start: false,
             file_list_position: FileListPosition::default(),

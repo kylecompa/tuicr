@@ -12,6 +12,7 @@ use crate::ui::diff_view::render_diff_view;
 use crate::ui::file_list::{file_list_desired_width, file_tree_lines, render_file_list};
 use crate::ui::inline_commit_selector::render_inline_commit_selector;
 use crate::ui::selector::render_commit_select;
+use crate::ui::stack_box::{render_stack_box, stack_box_desired_width, stack_box_height};
 use crate::ui::{
     comment_panel, file_picker, help_popup, status_bar, styles, submit_modals, summary_popup,
     theme_picker,
@@ -186,6 +187,19 @@ fn render_main_content(frame: &mut Frame, app: &mut App, area: Rect) {
             }
         };
 
+        // The stack box sits at the bottom of the sidebar, under the files box.
+        let stack_height = stack_box_height(app);
+        let sidebar_area =
+            if stack_height > 0 && sidebar_area.height >= FILE_LIST_MIN_HEIGHT + stack_height {
+                let [rest, stack_area] =
+                    Layout::vertical([Constraint::Min(0), Constraint::Length(stack_height)])
+                        .areas(sidebar_area);
+                render_stack_box(frame, app, stack_area);
+                rest
+            } else {
+                sidebar_area
+            };
+
         if !comment_items.is_empty()
             && sidebar_area.height >= FILE_LIST_MIN_HEIGHT + COMMENT_NAVIGATOR_MIN_HEIGHT
         {
@@ -232,7 +246,7 @@ fn sidebar_width(
     comment_items: &[CommentNavigatorItem],
     content_width: u16,
 ) -> u16 {
-    let mut desired = file_list_desired_width(app, tree_lines);
+    let mut desired = file_list_desired_width(app, tree_lines).max(stack_box_desired_width(app));
     if !comment_items.is_empty() {
         let title = widest_navigator_title(comment_items.len()).width() + 2;
         desired = desired.max(u16::try_from(title).unwrap_or(u16::MAX));

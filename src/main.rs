@@ -233,13 +233,17 @@ fn main() -> anyhow::Result<()> {
         _ => app::CommitSelectionStart::All,
     };
     // `--stack` opens one entry of a jj bookmark stack as a commit range.
+    let mut stack = None;
     let (revisions, commit_selection) = match &cli_args.stack {
         None => (cli_args.revisions.clone(), commit_selection),
         Some(bookmark) => match stack_entry_range(
             bookmark.as_deref(),
             cli_args.pr_target.is_some() || cli_args.pr_current_branch,
         ) {
-            Ok(range) => (Some(range), app::CommitSelectionStart::StackEntry),
+            Ok((range, found)) => {
+                stack = Some(found);
+                (Some(range), app::CommitSelectionStart::StackEntry)
+            }
             Err(message) => {
                 eprintln!("Error: {message}");
                 std::process::exit(1);
@@ -306,6 +310,11 @@ fn main() -> anyhow::Result<()> {
         )
     }) {
         Ok(mut app) => {
+            app.stack = stack.map(|found| app::StackView {
+                stack: found.stack,
+                open: found.start,
+                scroll: 0,
+            });
             app.supports_keyboard_enhancement = keyboard_enhancement_supported;
             app.transparent_background = transparent;
             startup_warnings.extend(app.vcs.startup_warnings());
@@ -695,7 +704,10 @@ fn run_editor_from_tui<W: Write>(
 
 /// The commit range (`base..head` commit IDs) of the jj stack entry that
 /// `tuicr --stack [bookmark]` opens first.
-fn stack_entry_range(bookmark: Option<&str>, pr_mode: bool) -> Result<String, String> {
+fn stack_entry_range(
+    bookmark: Option<&str>,
+    pr_mode: bool,
+) -> Result<(String, tuicr::stack::jj::JjStack), String> {
     if pr_mode {
         return Err("--stack cannot be used with `tuicr pr`".to_string());
     }
@@ -709,7 +721,8 @@ fn stack_entry_range(bookmark: Option<&str>, pr_mode: bool) -> Result<String, St
         .iter()
         .find(|e| e.id == found.start)
         .ok_or("the stack has no entry to open")?;
-    Ok(format!("{}..{}", entry.base, entry.head))
+    let range = format!("{}..{}", entry.base, entry.head);
+    Ok((range, found))
 }
 
 #[cfg(test)]

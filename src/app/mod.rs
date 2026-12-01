@@ -1495,6 +1495,10 @@ pub struct App {
     pub pending_confirm: Option<ConfirmAction>,
     pub supports_keyboard_enhancement: bool,
     pub show_file_list: bool,
+    /// The stack this review is an entry of, from `tuicr --stack`.
+    pub stack: Option<StackView>,
+    /// `<leader>t` / `:set stack!`: show the stack box.
+    pub show_stack: bool,
     /// Opt-in diff-focused presentation. Hides the brand header, the idle
     /// status/key-hint footer contents, and the diff panel frame, and opens
     /// on the first file. File-list visibility stays on `show_file_list`.
@@ -2265,6 +2269,8 @@ mod reviewed;
 mod search;
 mod session;
 pub mod sessions_tab;
+mod stack;
+pub use stack::StackView;
 mod submit;
 mod theme_picker;
 mod tree;

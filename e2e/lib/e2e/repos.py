@@ -293,7 +293,8 @@ def use_jj(s: Scenario) -> None:
 
 def jj_stack_repo(d: str | Path) -> Path:
     """Needs use_jj first. A bookmark stack on trunk() = `main@origin` (a bare repo next to `d`): bookmark `low` (adds
-    low.txt), then bookmark `high` over two commits (high1.txt, high2.txt), then the empty working copy."""
+    low.txt), then bookmark `high` over two commits (high1.txt, high2.txt), then the empty working copy. Bookmark
+    `side` (side.txt) forks off `low`."""
     d = fresh(d)
     origin = fresh(Path(d).with_name(f"{Path(d).name}-origin.git"))
     run(origin, "git", "init", "-q", "--bare", ".")
@@ -304,6 +305,10 @@ def jj_stack_repo(d: str | Path) -> Path:
         run(d, "jj", "--quiet", "commit", "-m", name)
         if bookmark:
             run(d, "jj", "--quiet", "bookmark", "create", bookmark, "-r", "@-")
+    run(d, "jj", "--quiet", "new", "low", "-m", "side")
+    write(d / "side.txt", "side line\n")
+    run(d, "jj", "--quiet", "bookmark", "create", "side", "-r", "@")
+    run(d, "jj", "--quiet", "new", "high")
     run(d, "jj", "--quiet", "git", "push", "--remote", "origin", "-b", "main")
     return d
 
