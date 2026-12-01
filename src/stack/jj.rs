@@ -133,4 +133,28 @@ mod tests {
         .unwrap();
         assert_eq!(summary(&stack), ["a <- trunk: m..c1", "b <- a: c1..c3"]);
     }
+
+    #[test]
+    fn a_fork_gives_a_bookmark_two_children() {
+        let stack = read(&[
+            row("c3", "c1", &["c"]),
+            row("c2", "c1", &["b"]),
+            row("c1", "m", &["a"]),
+            base("m"),
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            summary(&stack),
+            ["a <- trunk: m..c1", "b <- a: c1..c2", "c <- a: c1..c3"]
+        );
+    }
+
+    #[test]
+    fn two_bookmarks_on_one_commit_make_one_entry_that_names_both() {
+        let stack = read(&[row("c1", "m", &["a", "a2"]), base("m")])
+            .unwrap()
+            .unwrap();
+        assert_eq!(summary(&stack), ["a a2 <- trunk: m..c1"]);
+    }
 }
