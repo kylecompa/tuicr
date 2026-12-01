@@ -402,6 +402,12 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
                 app.toggle_stack_box();
                 return false;
             }
+            KeyCode::Char(c @ (']' | '[')) => {
+                if let Err(e) = app.open_adjacent_stack_entry(c == ']') {
+                    app.set_error(format!("Failed to open stack entry: {e}"));
+                }
+                return false;
+            }
             KeyCode::Char('f') => {
                 app.toggle_single_file_view();
                 return false;

@@ -161,6 +161,7 @@ considers files that pass the active filters.
 | `<leader>f` | Toggle single-file view (also `:focus` / `:f`) |
 | `<leader>s` | Toggle commit selector visibility (also `:set commits!`) |
 | `<leader>t` | Toggle the stack box of a `tuicr --stack` review (also `:set stack!`) |
+| `<leader>]` / `<leader>[` | Open the next stack entry (one row down, toward the base) / the previous one |
 | `<leader>n` | Toggle relative line numbers (also `:set relativenumber!`) |
 | `Enter` | Select file (when file list is focused) |
 
