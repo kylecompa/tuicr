@@ -12,6 +12,8 @@ pub enum JjStackError {
     Parse(#[from] serde_json::Error),
     #[error(transparent)]
     Stack(#[from] StackError),
+    #[error("the stack view cannot show a merge commit; review it by bookmark or by commit")]
+    Merge,
 }
 
 /// One row of the `jj log` template, newest first.
@@ -33,6 +35,9 @@ fn stack_from_rows(output: &str) -> Result<Option<Stack>, JjStackError> {
     let Some(base) = rows.iter().find(|r| r.base) else {
         return Ok(None);
     };
+    if rows.iter().any(|r| !r.base && r.parents.len() > 1) {
+        return Err(JjStackError::Merge);
+    }
     let by_commit: HashMap<&str, &Row> = rows.iter().map(|r| (r.commit.as_str(), r)).collect();
     // The nearest ancestor with a bookmark, or the base.
     let below = |row: &Row| {
@@ -156,5 +161,13 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(summary(&stack), ["a a2 <- trunk: m..c1"]);
+    }
+
+    #[test]
+    fn a_merge_in_the_stack_is_an_error() {
+        let mut merge = row("c3", "c1", &["b"]);
+        merge["parents"] = json!(["c1", "c2"]);
+        let rows = [merge, row("c2", "m", &[]), row("c1", "m", &["a"]), base("m")];
+        assert!(matches!(read(&rows), Err(JjStackError::Merge)));
     }
 }
