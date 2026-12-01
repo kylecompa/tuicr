@@ -14,7 +14,7 @@ impl App {
         match (start, n) {
             (_, 0) => None,
             (CommitSelectionStart::Oldest, n) => Some((n - 1, n - 1)),
-            (CommitSelectionStart::All, n) => Some((0, n - 1)),
+            (CommitSelectionStart::All | CommitSelectionStart::StackEntry, n) => Some((0, n - 1)),
         }
     }
 

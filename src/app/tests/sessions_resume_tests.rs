@@ -1127,6 +1127,25 @@ fn should_move_focus_off_the_commit_pane_whenever_installing_a_single_commit_hid
 }
 
 #[test]
+fn should_open_a_stack_entry_as_one_diff_with_the_commit_pane_hidden() {
+    // given — a review that shows its commit pane
+    let _reviews = TestReviewsDir::new();
+    let (mut app, _) = build_app(vec![commit("aaa")]);
+    app.show_commits_on_open = true;
+
+    // when — a two-commit stack entry is installed
+    app.install_review_commits(
+        vec![commit("bbb"), commit("aaa")],
+        CommitSelectionStart::StackEntry,
+    )
+    .expect("install");
+
+    // then — the whole range is selected and the pane stays hidden
+    assert!(!app.show_commit_selector);
+    assert_eq!(app.commit_selection_range, Some((0, 1)));
+}
+
+#[test]
 fn should_report_a_range_whose_changes_are_all_ignored_without_replacing_the_review() {
     // given — a loaded staged review and a range whose diff is empty
     let _reviews = TestReviewsDir::new();

@@ -1141,6 +1141,8 @@ pub enum CommitSelectionStart {
     All,
     /// Select only the oldest commit, for a walk-forward per-commit review.
     Oldest,
+    /// A stack entry: select the whole range and keep the commit pane hidden.
+    StackEntry,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
