@@ -79,7 +79,17 @@ pub fn render_header(frame: &mut Frame, app: &App, area: Rect) {
         chunks.push("PR Mode".to_string());
     } else {
         let vcs_type = &app.vcs_info.vcs_type;
-        let branch = app.vcs_info.branch_name.as_deref().unwrap_or("detached");
+        // A stack review names the open entry, not the branch tuicr started on.
+        let entry = app.stack.as_ref().and_then(|view| {
+            let entries = view.stack.entries();
+            entries
+                .iter()
+                .find(|e| e.id == view.open)
+                .map(|e| e.label.as_str())
+        });
+        let branch = entry
+            .or(app.vcs_info.branch_name.as_deref())
+            .unwrap_or("detached");
         chunks.push(format!("{vcs_type}:{branch}"));
     }
     if let Some(source) = header_source_chunk(app) {
@@ -358,9 +368,9 @@ pub fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
             Cow::Borrowed("   \u{21b5} apply filter \u{00b7} esc cancel filter")
         } else {
             match app.input_mode {
-                InputMode::Normal if app.focused_panel == FocusedPanel::Stack => Cow::Borrowed(
-                    "   j/k move \u{00b7} \u{21b5} open entry \u{00b7} ? help",
-                ),
+                InputMode::Normal if app.focused_panel == FocusedPanel::Stack => {
+                    Cow::Borrowed("   j/k move \u{00b7} \u{21b5} open entry \u{00b7} ? help")
+                }
                 InputMode::Normal if app.focused_panel == FocusedPanel::FileList => Cow::Borrowed(
                     "   j/k move \u{00b7} \u{21b5} open \u{00b7} i/e filter \u{00b7} I/E clear \u{00b7} / search \u{00b7} r reviewed",
                 ),
