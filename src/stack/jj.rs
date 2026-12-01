@@ -24,6 +24,7 @@ struct Row {
     commit: String,
     parents: Vec<String>,
     bookmarks: Vec<String>,
+    conflicted: Vec<String>,
     base: bool,
     root: bool,
 }
@@ -31,10 +32,15 @@ struct Row {
 /// Build the stack from `jj log` rows. Each commit with a bookmark closes a
 /// segment that starts at the nearest bookmarked ancestor, or at the base.
 fn stack_from_rows(output: &str) -> Result<Option<Stack>, JjStackError> {
-    let rows = output
+    let mut rows = output
         .lines()
         .map(serde_json::from_str)
         .collect::<Result<Vec<Row>, _>>()?;
+    // A conflicted bookmark sits on several commits: keep the newest.
+    let mut seen = std::collections::HashSet::new();
+    for row in &mut rows {
+        row.bookmarks.retain(|b| seen.insert(b.clone()));
+    }
     let Some(base) = rows.iter().find(|r| r.base) else {
         return Ok(None);
     };
@@ -69,7 +75,11 @@ fn stack_from_rows(output: &str) -> Result<Option<Stack>, JjStackError> {
                 parent: (!parent.base).then(|| id(parent)),
                 base: parent.commit.clone(),
                 head: r.commit.clone(),
-                state: EntryState::Open,
+                state: if r.bookmarks.iter().any(|b| r.conflicted.contains(b)) {
+                    EntryState::Conflicted
+                } else {
+                    EntryState::Open
+                },
                 ci: None,
             }
         })
@@ -189,5 +199,26 @@ mod tests {
         root["root"] = json!(true);
         let rows = [row("c1", "zzzz", &["a"]), root];
         assert!(matches!(read(&rows), Err(JjStackError::TrunkNotFound)));
+    }
+
+    /// A conflicted bookmark sits on every commit it points at. It becomes
+    /// one entry, on the newest of those commits.
+    #[test]
+    fn a_conflicted_bookmark_is_one_entry_marked_conflicted() {
+        let conflicted = |commit| {
+            let mut r = row(commit, "c1", &["b"]);
+            r["conflicted"] = json!(["b"]);
+            r
+        };
+        let stack = read(&[
+            conflicted("c3"),
+            conflicted("c2"),
+            row("c1", "m", &["a"]),
+            base("m"),
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(summary(&stack), ["a <- trunk: m..c1", "b <- a: c1..c3"]);
+        assert_eq!(stack.entries()[1].state, EntryState::Conflicted);
     }
 }
