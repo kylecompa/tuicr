@@ -1,6 +1,7 @@
 //! Stack review: a tree of stack entries from one stack source (jj bookmarks or
 //! forge pull requests). Terms follow `CONTEXT.md`.
 
+pub mod github;
 pub mod jj;
 
 /// The identity of a stack entry. It is never a commit ID, so an entry keeps
