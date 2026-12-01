@@ -538,7 +538,7 @@ impl App {
                     return Ok(());
                 };
                 let ordered_ids = commits.iter().map(|c| c.id.clone()).collect();
-                self.load_commit_range_selection(ordered_ids, commits)
+                self.load_commit_range_selection(ordered_ids, commits, self.commit_selection_start)
             }
             SessionDiffSource::WorkingTree => self.load_working_tree_selection(),
             SessionDiffSource::Unstaged => self.load_unstaged_selection(false),
@@ -1119,17 +1119,22 @@ impl App {
             return self.load_unstaged_selection(true).map(|_| ());
         }
 
-        self.load_commit_range_selection(selected_ids, selected_commits)
-            .map(|_| ())
+        self.load_commit_range_selection(
+            selected_ids,
+            selected_commits,
+            self.commit_selection_start,
+        )
+        .map(|_| ())
     }
 
     /// Load a commit-range review from ids ordered oldest-to-newest, together
     /// with the commit rows that produced them. Installs the matching persisted
     /// session and resets the commit selector and navigation state.
-    fn load_commit_range_selection(
+    pub(in crate::app) fn load_commit_range_selection(
         &mut self,
         selected_ids: Vec<String>,
         selected_commits: Vec<CommitInfo>,
+        start: CommitSelectionStart,
     ) -> Result<bool> {
         // Get the diff for the selected commits
         let highlighter = self.theme.syntax_highlighter();
@@ -1172,7 +1177,7 @@ impl App {
 
         // Newest-first display order
         let review_commits = selected_commits.into_iter().rev().collect();
-        self.install_review_commits(review_commits, self.commit_selection_start)?;
+        self.install_review_commits(review_commits, start)?;
         Ok(true)
     }
 
