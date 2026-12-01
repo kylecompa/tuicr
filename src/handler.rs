@@ -373,7 +373,12 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
                 return false;
             }
             KeyCode::Char('k') => {
-                if app.focused_panel == FocusedPanel::Comments {
+                if app.focused_panel == FocusedPanel::Stack && app.has_comment_navigator_items() {
+                    app.focused_panel = FocusedPanel::Comments;
+                } else if matches!(
+                    app.focused_panel,
+                    FocusedPanel::Comments | FocusedPanel::Stack
+                ) {
                     app.focused_panel = FocusedPanel::FileList;
                 } else if app.has_inline_commit_selector() {
                     app.focused_panel = FocusedPanel::CommitSelector;
@@ -384,6 +389,12 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
                 if app.focused_panel == FocusedPanel::FileList && app.has_comment_navigator_items()
                 {
                     app.focused_panel = FocusedPanel::Comments;
+                } else if matches!(
+                    app.focused_panel,
+                    FocusedPanel::FileList | FocusedPanel::Comments
+                ) && app.stack_box_visible()
+                {
+                    app.focused_panel = FocusedPanel::Stack;
                 } else {
                     app.focused_panel = FocusedPanel::Diff;
                 }
@@ -2194,6 +2205,7 @@ pub fn handle_normal_action(app: &mut App, action: Action) {
         FocusedPanel::Comments => handle_comment_navigator_action(app, action),
         FocusedPanel::Diff => handle_diff_action(app, action),
         FocusedPanel::CommitSelector => handle_commit_selector_action(app, action),
+        FocusedPanel::Stack => handle_stack_action(app, action),
     }
 }
 
@@ -2359,6 +2371,51 @@ fn handle_theme_picker_filter_action(app: &mut App, action: Action) {
 }
 
 /// Handle actions when the comment navigator panel is focused
+/// Tab order: FileList, Diff, CommitSelector, Comments, Stack, skipping
+/// panels that are not shown.
+fn cycle_focus(app: &mut App, forward: bool) {
+    let mut order = vec![FocusedPanel::FileList, FocusedPanel::Diff];
+    if app.has_inline_commit_selector() {
+        order.push(FocusedPanel::CommitSelector);
+    }
+    if app.has_comment_navigator_items() {
+        order.push(FocusedPanel::Comments);
+    }
+    if app.stack_box_visible() {
+        order.push(FocusedPanel::Stack);
+    }
+    let n = order.len();
+    let at = order
+        .iter()
+        .position(|p| *p == app.focused_panel)
+        .unwrap_or(0);
+    app.focused_panel = order[if forward {
+        (at + 1) % n
+    } else {
+        (at + n - 1) % n
+    }];
+    if matches!(
+        app.focused_panel,
+        FocusedPanel::FileList | FocusedPanel::Comments | FocusedPanel::Stack
+    ) {
+        app.show_file_list = true;
+    }
+}
+
+/// `j`/`k` move the stack box cursor and `Enter` opens that entry.
+fn handle_stack_action(app: &mut App, action: Action) {
+    match action {
+        Action::CursorDown(n) => app.move_stack_cursor(n as isize),
+        Action::CursorUp(n) => app.move_stack_cursor(-(n as isize)),
+        Action::SelectFile => {
+            if let Err(e) = app.open_stack_cursor() {
+                app.set_error(format!("Failed to open stack entry: {e}"));
+            }
+        }
+        _ => handle_shared_normal_action(app, action),
+    }
+}
+
 pub fn handle_comment_navigator_action(app: &mut App, action: Action) {
     match action {
         Action::CursorDown(n) => {
@@ -2507,46 +2564,8 @@ fn handle_shared_normal_action(app: &mut App, action: Action) {
         Action::PrevComment => app.prev_comment(),
         Action::ToggleReviewed => app.toggle_reviewed(),
         Action::ToggleHunkReviewed => app.toggle_hunk_reviewed(),
-        Action::ToggleFocus => {
-            let has_selector = app.has_inline_commit_selector();
-            let has_comments = app.has_comment_navigator_items();
-            // Cycle: FileList -> Diff -> CommitSelector -> Comments -> FileList,
-            // skipping panels that aren't present.
-            app.focused_panel = match (app.focused_panel, has_selector, has_comments) {
-                (FocusedPanel::FileList, _, _) => FocusedPanel::Diff,
-                (FocusedPanel::Diff, true, _) => FocusedPanel::CommitSelector,
-                (FocusedPanel::Diff, false, true) => FocusedPanel::Comments,
-                (FocusedPanel::Diff, false, false) => FocusedPanel::FileList,
-                (FocusedPanel::CommitSelector, _, true) => FocusedPanel::Comments,
-                (FocusedPanel::CommitSelector, _, false) => FocusedPanel::FileList,
-                (FocusedPanel::Comments, _, _) => FocusedPanel::FileList,
-            };
-            if matches!(
-                app.focused_panel,
-                FocusedPanel::FileList | FocusedPanel::Comments
-            ) {
-                app.show_file_list = true;
-            }
-        }
-        Action::ToggleFocusReverse => {
-            let has_selector = app.has_inline_commit_selector();
-            let has_comments = app.has_comment_navigator_items();
-            app.focused_panel = match (app.focused_panel, has_selector, has_comments) {
-                (FocusedPanel::FileList, _, true) => FocusedPanel::Comments,
-                (FocusedPanel::FileList, true, false) => FocusedPanel::CommitSelector,
-                (FocusedPanel::FileList, false, false) => FocusedPanel::Diff,
-                (FocusedPanel::Comments, true, _) => FocusedPanel::CommitSelector,
-                (FocusedPanel::Comments, false, _) => FocusedPanel::Diff,
-                (FocusedPanel::Diff, _, _) => FocusedPanel::FileList,
-                (FocusedPanel::CommitSelector, _, _) => FocusedPanel::Diff,
-            };
-            if matches!(
-                app.focused_panel,
-                FocusedPanel::FileList | FocusedPanel::Comments
-            ) {
-                app.show_file_list = true;
-            }
-        }
+        Action::ToggleFocus => cycle_focus(app, true),
+        Action::ToggleFocusReverse => cycle_focus(app, false),
         Action::ExpandAll => {
             app.expand_all_dirs();
             app.set_message("All directories expanded");

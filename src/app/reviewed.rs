@@ -156,7 +156,7 @@ impl App {
                 };
                 self.queue_editor_for_file_idx(file_idx, line);
             }
-            FocusedPanel::Comments | FocusedPanel::CommitSelector => {
+            FocusedPanel::Comments | FocusedPanel::CommitSelector | FocusedPanel::Stack => {
                 self.set_warning("Focus a file or diff line to open in editor");
             }
         }

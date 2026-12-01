@@ -152,11 +152,11 @@ considers files that pass the active filters.
 
 | Key | Action |
 |-----|--------|
-| `Tab` / `Shift-Tab` | Cycle focus forward / backward between file list, comment navigator, diff, and commit selector |
+| `Tab` / `Shift-Tab` | Cycle focus forward / backward between file list, comment navigator, diff, commit selector, and stack box |
 | `<leader>h` | Move focus one panel left (side-by-side: new side → old side → file list; mirrored when `file_list_position = "right"`) |
 | `<leader>l` | Move focus one panel right (side-by-side: file list → diff → old side → new side; mirrored when `file_list_position = "right"`) |
-| `<leader>k` | Move focus up (comments to files, or diff/files to commit selector when visible) |
-| `<leader>j` | Move focus down (files to comments when visible, otherwise diff) |
+| `<leader>k` | Move focus up (stack box to comments or files, comments to files, or diff/files to commit selector when visible) |
+| `<leader>j` | Move focus down (files to comments when visible, then to the stack box when visible, otherwise diff) |
 | `<leader>e` | Toggle file list visibility |
 | `<leader>f` | Toggle single-file view (also `:focus` / `:f`) |
 | `<leader>s` | Toggle commit selector visibility (also `:set commits!`) |
@@ -438,6 +438,22 @@ with the file, and a later save starts a fresh review. A review open in *another
 refused, since that process would write it straight back. Combine `a` with `dd` to clear
 out empty sessions left behind by a crash, or by `tuicr review delete`/`clear` emptying a
 review another tuicr had open.
+
+## Stack box
+
+`tuicr --stack` reviews a jj bookmark stack one entry at a time. The stack box at the bottom
+of the left column draws the stack like `jj log`: the top of the stack first, a side lane for
+each fork, and a trunk row at the bottom. `◉` marks the open entry. Each entry opens as one
+cumulative diff with the commit pane hidden. `<leader>s` shows the pane.
+
+| Key | Action |
+|---|---|
+| `<leader>]` / `<leader>[` | Open the entry one row down (toward the base) / one row up |
+| `j` / `k` | Move the cursor (stack box focused) |
+| `Enter` | Open the entry under the cursor |
+| `<leader>t` | Hide or show the box (also `:set stack!`) |
+
+Moving to another entry saves the current review, the same as switching targets.
 
 ## Inline commit selector
 

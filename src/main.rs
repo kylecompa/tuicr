@@ -310,11 +310,7 @@ fn main() -> anyhow::Result<()> {
         )
     }) {
         Ok(mut app) => {
-            app.stack = stack.map(|found| app::StackView {
-                stack: found.stack,
-                open: found.start,
-                scroll: 0,
-            });
+            app.stack = stack.map(|found| app::StackView::new(found.stack, found.start));
             app.supports_keyboard_enhancement = keyboard_enhancement_supported;
             app.transparent_background = transparent;
             startup_warnings.extend(app.vcs.startup_warnings());

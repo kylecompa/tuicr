@@ -44,6 +44,7 @@ pub(super) fn stack_box_desired_width(app: &App) -> u16 {
 }
 
 pub(super) fn render_stack_box(frame: &mut Frame, app: &mut App, area: Rect) {
+    let focused = app.focused_panel == crate::app::FocusedPanel::Stack;
     let theme = &app.theme;
     let Some(view) = app.stack.as_mut() else {
         return;
@@ -61,7 +62,7 @@ pub(super) fn render_stack_box(frame: &mut Frame, app: &mut App, area: Rect) {
         .borders(Borders::ALL)
         .title(format!(" Stack · {position} of {} ", entry_rows.len()))
         .style(styles::panel_style(theme))
-        .border_style(styles::border_style(theme, false));
+        .border_style(styles::border_style(theme, focused));
     let inner = block.inner(area);
 
     // Keep the open entry's row in view.
@@ -84,7 +85,17 @@ pub(super) fn render_stack_box(frame: &mut Frame, app: &mut App, area: Rect) {
         .iter()
         .skip(view.scroll)
         .take(height)
-        .map(|row| Line::raw(row_text(view, row, width)))
+        .map(|row| {
+            let line = Line::raw(row_text(view, row, width));
+            let under_cursor = row
+                .entry
+                .is_some_and(|i| view.stack.entries()[i].id == view.cursor);
+            if focused && under_cursor {
+                line.style(styles::selected_style(theme))
+            } else {
+                line
+            }
+        })
         .collect();
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
@@ -130,11 +141,7 @@ mod tests {
             state: EntryState::Open,
             ci,
         };
-        StackView {
-            stack: Stack::new(vec![entry], "main").unwrap(),
-            open: EntryId::Pr(1),
-            scroll: 0,
-        }
+        StackView::new(Stack::new(vec![entry], "main").unwrap(), EntryId::Pr(1))
     }
 
     fn first_row(view: &StackView, width: usize) -> String {

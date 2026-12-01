@@ -842,6 +842,7 @@ pub enum FocusedPanel {
     Comments,
     Diff,
     CommitSelector,
+    Stack,
 }
 
 /// Active tab in the review target selector.

@@ -4,18 +4,68 @@ use super::{App, CommitSelectionStart};
 use crate::error::Result;
 use crate::stack::{EntryId, Stack};
 
-/// A stack and the entry the review shows. `scroll` is the stack box's
-/// first visible row.
+/// A stack and the entry the review shows. `cursor` is the stack box's
+/// selected entry and `scroll` its first visible row.
 #[derive(Debug)]
 pub struct StackView {
     pub stack: Stack,
     pub open: EntryId,
+    pub cursor: EntryId,
     pub scroll: usize,
+}
+
+impl StackView {
+    pub fn new(stack: Stack, open: EntryId) -> Self {
+        Self {
+            stack,
+            cursor: open.clone(),
+            open,
+            scroll: 0,
+        }
+    }
+
+    /// Entry IDs in stack box order, top first.
+    fn order(&self) -> Vec<&EntryId> {
+        self.stack
+            .rows(None)
+            .iter()
+            .filter_map(|r| r.entry)
+            .map(|i| &self.stack.entries()[i].id)
+            .collect()
+    }
+
+    /// The entry `step` rows below `from` (negative: above), if any.
+    fn step(&self, from: &EntryId, step: isize) -> Option<EntryId> {
+        let order = self.order();
+        let at = order.iter().position(|id| *id == from)?;
+        let to = at.checked_add_signed(step)?;
+        order.get(to).map(|id| (*id).clone())
+    }
 }
 
 impl App {
     pub fn toggle_stack_box(&mut self) {
         self.show_stack = !self.show_stack;
+        if !self.show_stack && self.focused_panel == super::FocusedPanel::Stack {
+            self.focused_panel = super::FocusedPanel::Diff;
+        }
+    }
+
+    /// Move the stack box cursor `step` entries down (negative: up).
+    pub fn move_stack_cursor(&mut self, step: isize) {
+        if let Some(view) = self.stack.as_mut()
+            && let Some(id) = view.step(&view.cursor, step)
+        {
+            view.cursor = id;
+        }
+    }
+
+    /// `Enter` in the stack box: open the entry under the cursor.
+    pub fn open_stack_cursor(&mut self) -> Result<()> {
+        match self.stack.as_ref().map(|view| view.cursor.clone()) {
+            Some(id) => self.open_stack_entry(&id),
+            None => Ok(()),
+        }
     }
 
     /// The box shows for a stack of two or more entries.
@@ -45,6 +95,7 @@ impl App {
         })?;
         if opened && let Some(view) = self.stack.as_mut() {
             view.open = id.clone();
+            view.cursor = id.clone();
         }
         Ok(())
     }
@@ -52,29 +103,12 @@ impl App {
     /// `<leader>]` opens the entry one row down, toward the base, and
     /// `<leader>[` the entry one row up.
     pub fn open_adjacent_stack_entry(&mut self, down: bool) -> Result<()> {
-        let Some(view) = &self.stack else {
-            return Ok(());
-        };
-        let order: Vec<&EntryId> = view
+        let next = self
             .stack
-            .rows(None)
-            .iter()
-            .filter_map(|r| r.entry)
-            .map(|i| &view.stack.entries()[i].id)
-            .collect();
-        let Some(at) = order.iter().position(|id| **id == view.open) else {
-            return Ok(());
-        };
-        let next = if down {
-            at.checked_add(1)
-        } else {
-            at.checked_sub(1)
-        };
-        match next.and_then(|i| order.get(i)) {
-            Some(id) => {
-                let id = (*id).clone();
-                self.open_stack_entry(&id)
-            }
+            .as_ref()
+            .and_then(|view| view.step(&view.open, if down { 1 } else { -1 }));
+        match next {
+            Some(id) => self.open_stack_entry(&id),
             None => Ok(()),
         }
     }
