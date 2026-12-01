@@ -22,11 +22,32 @@ pub enum JjStackError {
 #[derive(Debug, Deserialize)]
 struct Row {
     commit: String,
+    change: String,
     parents: Vec<String>,
     bookmarks: Vec<String>,
     conflicted: Vec<String>,
+    wc: bool,
+    empty: bool,
     base: bool,
     root: bool,
+}
+
+/// The commits of the segment that `top` closes, newest first, and the commit
+/// below them: the nearest bookmarked ancestor, or the base.
+fn segment<'r>(
+    by_commit: &HashMap<&str, &'r Row>,
+    base: &'r Row,
+    top: &'r Row,
+) -> (Vec<&'r Row>, &'r Row) {
+    let mut commits = vec![top];
+    loop {
+        let last = commits[commits.len() - 1];
+        match last.parents.first().and_then(|p| by_commit.get(p.as_str())) {
+            Some(&p) if !p.base && p.bookmarks.is_empty() => commits.push(p),
+            Some(&p) => return (commits, p),
+            None => return (commits, base),
+        }
+    }
 }
 
 /// Build the stack from `jj log` rows. Each commit with a bookmark closes a
@@ -51,39 +72,45 @@ fn stack_from_rows(output: &str) -> Result<Option<Stack>, JjStackError> {
         return Err(JjStackError::Merge);
     }
     let by_commit: HashMap<&str, &Row> = rows.iter().map(|r| (r.commit.as_str(), r)).collect();
-    // The nearest ancestor with a bookmark, or the base.
-    let below = |row: &Row| {
-        let mut at = row;
-        loop {
-            match at.parents.first().and_then(|p| by_commit.get(p.as_str())) {
-                Some(parent) if !parent.base && parent.bookmarks.is_empty() => at = parent,
-                Some(parent) => return *parent,
-                None => return base,
-            }
+    let id = |row: &Row| EntryId::Bookmark(row.bookmarks[0].clone());
+    let entry = |top: &Row, id: EntryId, label: String| {
+        let (_, below) = segment(&by_commit, base, top);
+        StackEntry {
+            id,
+            label,
+            parent: (!below.base).then(|| EntryId::Bookmark(below.bookmarks[0].clone())),
+            base: below.commit.clone(),
+            head: top.commit.clone(),
+            state: if top.bookmarks.iter().any(|b| top.conflicted.contains(b)) {
+                EntryState::Conflicted
+            } else {
+                EntryState::Open
+            },
+            ci: None,
         }
     };
-    let id = |row: &Row| EntryId::Bookmark(row.bookmarks[0].clone());
-    let entries: Vec<StackEntry> = rows
+    let bookmarked: Vec<&Row> = rows
         .iter()
         .rev()
         .filter(|r| !r.base && !r.bookmarks.is_empty())
-        .map(|r| {
-            let parent = below(r);
-            StackEntry {
-                id: id(r),
-                label: r.bookmarks.join(" "),
-                parent: (!parent.base).then(|| id(parent)),
-                base: parent.commit.clone(),
-                head: r.commit.clone(),
-                state: if r.bookmarks.iter().any(|b| r.conflicted.contains(b)) {
-                    EntryState::Conflicted
-                } else {
-                    EntryState::Open
-                },
-                ci: None,
-            }
-        })
         .collect();
+    let mut entries: Vec<StackEntry> = bookmarked
+        .iter()
+        .map(|r| entry(r, id(r), r.bookmarks.join(" ")))
+        .collect();
+    // Work above the top bookmark, unless it is only the empty working copy.
+    if let Some(wc) = rows
+        .iter()
+        .find(|r| r.wc && !r.base && r.bookmarks.is_empty())
+        && !bookmarked.iter().any(|r| {
+            let (commits, _) = segment(&by_commit, base, r);
+            commits.iter().any(|c| std::ptr::eq(*c, wc))
+        })
+        && !(wc.empty && segment(&by_commit, base, wc).0.len() == 1)
+    {
+        let id = EntryId::NoBookmark(wc.change.clone());
+        entries.push(entry(wc, id, "(no bookmark)".to_string()));
+    }
     if entries.is_empty() {
         return Ok(None);
     }
@@ -220,5 +247,53 @@ mod tests {
         .unwrap();
         assert_eq!(summary(&stack), ["a <- trunk: m..c1", "b <- a: c1..c3"]);
         assert_eq!(stack.entries()[1].state, EntryState::Conflicted);
+    }
+
+    fn wc(mut r: Value, empty: bool) -> Value {
+        r["wc"] = json!(true);
+        r["empty"] = json!(empty);
+        r
+    }
+
+    #[test]
+    fn work_above_the_top_bookmark_is_a_no_bookmark_entry() {
+        let rows = [
+            wc(row("c3", "c2", &[]), true),
+            row("c2", "c1", &[]),
+            row("c1", "m", &["a"]),
+            base("m"),
+        ];
+        let stack = read(&rows).unwrap().unwrap();
+        assert_eq!(
+            summary(&stack),
+            ["a <- trunk: m..c1", "(no bookmark) <- a: c1..c3"]
+        );
+        assert_eq!(stack.entries()[1].id, EntryId::NoBookmark("ch-c3".into()));
+    }
+
+    #[test]
+    fn an_empty_working_copy_alone_is_not_an_entry() {
+        let rows = [
+            wc(row("c2", "c1", &[]), true),
+            row("c1", "m", &["a"]),
+            base("m"),
+        ];
+        assert_eq!(
+            summary(&read(&rows).unwrap().unwrap()),
+            ["a <- trunk: m..c1"]
+        );
+    }
+
+    #[test]
+    fn a_working_copy_below_a_bookmark_belongs_to_that_bookmark() {
+        let rows = [
+            row("c2", "c1", &["b"]),
+            wc(row("c1", "m", &[]), false),
+            base("m"),
+        ];
+        assert_eq!(
+            summary(&read(&rows).unwrap().unwrap()),
+            ["b <- trunk: m..c2"]
+        );
     }
 }
