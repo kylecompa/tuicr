@@ -17,6 +17,7 @@ pub mod profile;
 pub mod review_cli;
 pub mod review_store;
 pub mod slug;
+pub mod stack;
 pub mod syntax;
 pub mod terminal_state;
 pub mod text_edit;
