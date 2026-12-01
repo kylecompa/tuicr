@@ -1,6 +1,8 @@
 //! Stack review: a tree of stack entries from one stack source (jj bookmarks or
 //! forge pull requests). Terms follow `CONTEXT.md`.
 
+pub mod jj;
+
 /// The identity of a stack entry. It is never a commit ID, so an entry keeps
 /// its identity (and its session) across a rebase or a force-push.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

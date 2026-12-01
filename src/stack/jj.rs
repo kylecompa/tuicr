@@ -1,0 +1,136 @@
+//! The jj stack source: bookmark segments read from one `jj log` call.
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+
+use super::{EntryId, EntryState, Stack, StackEntry, StackError};
+
+#[derive(Debug, thiserror::Error)]
+pub enum JjStackError {
+    #[error("could not read jj log output: {0}")]
+    Parse(#[from] serde_json::Error),
+    #[error(transparent)]
+    Stack(#[from] StackError),
+}
+
+/// One row of the `jj log` template, newest first.
+#[derive(Debug, Deserialize)]
+struct Row {
+    commit: String,
+    parents: Vec<String>,
+    bookmarks: Vec<String>,
+    base: bool,
+}
+
+/// Build the stack from `jj log` rows. Each commit with a bookmark closes a
+/// segment that starts at the nearest bookmarked ancestor, or at the base.
+fn stack_from_rows(output: &str) -> Result<Option<Stack>, JjStackError> {
+    let rows = output
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<Vec<Row>, _>>()?;
+    let Some(base) = rows.iter().find(|r| r.base) else {
+        return Ok(None);
+    };
+    let by_commit: HashMap<&str, &Row> = rows.iter().map(|r| (r.commit.as_str(), r)).collect();
+    // The nearest ancestor with a bookmark, or the base.
+    let below = |row: &Row| {
+        let mut at = row;
+        loop {
+            match at.parents.first().and_then(|p| by_commit.get(p.as_str())) {
+                Some(parent) if !parent.base && parent.bookmarks.is_empty() => at = parent,
+                Some(parent) => return *parent,
+                None => return base,
+            }
+        }
+    };
+    let id = |row: &Row| EntryId::Bookmark(row.bookmarks[0].clone());
+    let entries: Vec<StackEntry> = rows
+        .iter()
+        .rev()
+        .filter(|r| !r.base && !r.bookmarks.is_empty())
+        .map(|r| {
+            let parent = below(r);
+            StackEntry {
+                id: id(r),
+                label: r.bookmarks.join(" "),
+                parent: (!parent.base).then(|| id(parent)),
+                base: parent.commit.clone(),
+                head: r.commit.clone(),
+                state: EntryState::Open,
+                ci: None,
+            }
+        })
+        .collect();
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Stack::new(entries, "trunk()")?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    /// One `jj log` row. Rows come newest first, like jj prints them.
+    fn row(commit: &str, parent: &str, bookmarks: &[&str]) -> Value {
+        json!({
+            "commit": commit, "change": format!("ch-{commit}"), "parents": [parent],
+            "bookmarks": bookmarks, "conflicted": [], "wc": false, "empty": false,
+            "base": false, "root": false,
+        })
+    }
+
+    fn base(commit: &str) -> Value {
+        let mut r = row(commit, "older", &["main"]);
+        r["base"] = json!(true);
+        r
+    }
+
+    fn read(rows: &[Value]) -> Result<Option<Stack>, JjStackError> {
+        let out: String = rows.iter().map(|r| format!("{r}\n")).collect();
+        stack_from_rows(&out)
+    }
+
+    /// Each entry as `label <- parent: base..head`.
+    fn summary(stack: &Stack) -> Vec<String> {
+        let label = |id: &Option<super::super::EntryId>| match id {
+            Some(id) => stack
+                .entries()
+                .iter()
+                .find(|e| &e.id == id)
+                .unwrap()
+                .label
+                .clone(),
+            None => "trunk".to_string(),
+        };
+        stack
+            .entries()
+            .iter()
+            .map(|e| {
+                format!(
+                    "{} <- {}: {}..{}",
+                    e.label,
+                    label(&e.parent),
+                    e.base,
+                    e.head
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_bookmark_closes_a_segment_that_starts_at_the_bookmark_below() {
+        let stack = read(&[
+            row("c3", "c2", &["b"]),
+            row("c2", "c1", &[]),
+            row("c1", "m", &["a"]),
+            base("m"),
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(summary(&stack), ["a <- trunk: m..c1", "b <- a: c1..c3"]);
+    }
+}
