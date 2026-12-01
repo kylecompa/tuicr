@@ -188,6 +188,73 @@ pub fn generate_export_content(
     ))
 }
 
+/// One entry of a stack-wide export: its section heading (without `## `)
+/// and its review.
+pub struct StackExportSection<'a> {
+    pub heading: String,
+    pub session: &'a ReviewSession,
+    pub diff_source: &'a DiffSource,
+    pub diff: ExportDiff<'a>,
+}
+
+/// `:clip stack`: one document for a whole stack. After the intro and
+/// `scope` line, each section that has comments gets a `##` heading, in the
+/// given order (base first). Comment numbers run 1 to N across sections.
+pub fn generate_stack_export(
+    scope: &str,
+    sections: &[StackExportSection],
+    comment_types: &[CommentTypeDefinition],
+    export: &ExportConfig,
+) -> Result<String> {
+    let sections: Vec<&StackExportSection> = sections
+        .iter()
+        .filter(|s| s.session.has_comments())
+        .collect();
+    if sections.is_empty() {
+        return Err(TuicrError::NoComments);
+    }
+    let mut md = String::new();
+    let intro = export.intro();
+    if !intro.is_empty() {
+        let _ = writeln!(md, "{intro}");
+        let _ = writeln!(md);
+    }
+    if export.scope_line() {
+        let _ = writeln!(md, "{scope}");
+    }
+    let _ = writeln!(
+        md,
+        "Each section belongs to one stack entry. Put each fix in that entry's commits, and start from the first section."
+    );
+    let _ = writeln!(md);
+    let used_ids: HashSet<String> = sections
+        .iter()
+        .flat_map(|s| collect_used_comment_type_ids(s.session))
+        .collect();
+    if export.legend()
+        && let Some(legend) = legend_line(comment_types, &used_ids)
+    {
+        let _ = writeln!(md, "{legend}");
+        let _ = writeln!(md);
+    }
+    let mut next = 1;
+    for section in sections {
+        let _ = writeln!(md, "## {}", section.heading);
+        let _ = writeln!(md);
+        let items = collect_comments(
+            section.session,
+            section.diff_source,
+            comment_types,
+            export,
+            &section.diff,
+        );
+        write_comment_items(&mut md, &items, next);
+        next += items.len();
+        let _ = writeln!(md);
+    }
+    Ok(md)
+}
+
 pub fn export_to_clipboard(
     session: &ReviewSession,
     diff_source: &DiffSource,
@@ -1636,6 +1703,49 @@ mod tests {
 
         assert!(markdown.contains("Comment types: QUESTION (ask for clarification)"));
         assert!(markdown.contains("**[QUESTION]**"));
+    }
+
+    #[test]
+    fn stack_export_numbers_comments_across_sections_and_skips_empty_entries() {
+        // given — two entries with two comments each, and one with none
+        let session = create_test_session();
+        let empty = ReviewSession::new(
+            PathBuf::from("/tmp/test-repo"),
+            "abc1234def".to_string(),
+            None,
+            SessionDiffSource::CommitRange,
+        );
+        let source = DiffSource::CommitRange(vec!["abc1234def".to_string()]);
+        let section = |heading: &str, session| StackExportSection {
+            heading: heading.to_string(),
+            session,
+            diff_source: &source,
+            diff: ExportDiff::default(),
+        };
+        let sections = [
+            section("Bookmark low (on trunk, changes aaa)", &session),
+            section("Bookmark side (on low, changes bbb)", &empty),
+            section("Bookmark high (on low, changes ccc)", &session),
+        ];
+
+        // when
+        let markdown = generate_stack_export(
+            "Reviewing the jj stack on high (3 bookmarks)",
+            &sections,
+            &comment_types(),
+            &ExportConfig::default(),
+        )
+        .expect("export");
+
+        // then
+        let low = markdown.find("## Bookmark low").expect("low section");
+        let high = markdown.find("## Bookmark high").expect("high section");
+        assert!(low < high);
+        assert!(!markdown.contains("Bookmark side"));
+        assert!(markdown.contains("Reviewing the jj stack on high (3 bookmarks)"));
+        assert!(markdown.contains("start from the first section"));
+        assert!(markdown[high..].contains("3. **[SUGGESTION]**"));
+        assert!(markdown[high..].contains("4. **[ISSUE]**"));
     }
 
     #[test]
