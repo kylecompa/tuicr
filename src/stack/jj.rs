@@ -15,6 +15,8 @@ pub enum JjStackError {
     Stack(#[from] StackError),
     #[error("{0}")]
     Jj(String),
+    #[error("bookmark {0} is not in the stack")]
+    NoBookmark(String),
     #[error("the stack view cannot show a merge commit; review it by bookmark or by commit")]
     Merge,
     #[error("no stack: trunk() did not resolve; set revset-aliases.\"trunk()\" in your jj config")]
@@ -23,7 +25,8 @@ pub enum JjStackError {
 
 /// The base (the last commit `@` shares with trunk) and every descendant of
 /// the first commit above it on `@`'s line.
-const REVSET: &str = "fork_point(trunk() | @) | roots(fork_point(trunk() | @)..@)::";
+/// `{at}` is `@` or the named bookmark.
+const REVSET: &str = "fork_point(trunk() | {at}) | roots(fork_point(trunk() | {at})..{at})::";
 
 /// One JSON object per commit (`json()` needs jj 0.31 or later; nothing here
 /// needs the 0.43 `forks()`). `local_bookmarks`, not `remote_bookmarks`,
@@ -36,20 +39,42 @@ const TEMPLATE: &str = concat!(
     r#" ++ ",\"conflicted\":" ++ json(local_bookmarks.filter(|b| b.conflict()).map(|b| b.name()))"#,
     r#" ++ ",\"wc\":" ++ json(current_working_copy)"#,
     r#" ++ ",\"empty\":" ++ json(empty)"#,
-    r#" ++ ",\"base\":" ++ json(self.contained_in("fork_point(trunk() | @)"))"#,
+    r#" ++ ",\"base\":" ++ json(self.contained_in("fork_point(trunk() | {at})"))"#,
     r#" ++ ",\"root\":" ++ json(root)"#,
     r#" ++ "}\n""#,
 );
 
-/// Find the bookmark stack around `@` in the jj repo at `repo_root`. This
-/// runs `jj`, so call it off the UI thread.
-pub fn detect(repo_root: &Path) -> Result<Option<Stack>, JjStackError> {
+/// A jj stack and the entry to open first.
+#[derive(Debug)]
+pub struct JjStack {
+    pub stack: Stack,
+    pub start: EntryId,
+}
+
+/// Find the bookmark stack around `@`, or around `bookmark`, in the jj repo
+/// at `repo_root`. This runs `jj`, so call it off the UI thread.
+pub fn detect(repo_root: &Path, bookmark: Option<&str>) -> Result<Option<JjStack>, JjStackError> {
+    let at = match bookmark {
+        Some(name) => format!(
+            "bookmarks(exact:\"{}\")",
+            name.replace('\\', "\\\\").replace('"', "\\\"")
+        ),
+        None => "@".to_string(),
+    };
     let output = crate::vcs::jj::run_jj_command(
         repo_root,
-        ["log", "--no-graph", "-r", REVSET, "-T", TEMPLATE],
+        [
+            "log",
+            "--no-graph",
+            "-r",
+            &REVSET.replace("{at}", &at),
+            "-T",
+            // The revset sits inside a template string literal.
+            &TEMPLATE.replace("{at}", &at.replace('\\', "\\\\").replace('"', "\\\"")),
+        ],
     )
     .map_err(|e| JjStackError::Jj(e.to_string()))?;
-    stack_from_rows(&output)
+    stack_from_rows(&output, bookmark)
 }
 
 /// One row of the `jj log` template, newest first.
@@ -86,7 +111,7 @@ fn segment<'r>(
 
 /// Build the stack from `jj log` rows. Each commit with a bookmark closes a
 /// segment that starts at the nearest bookmarked ancestor, or at the base.
-fn stack_from_rows(output: &str) -> Result<Option<Stack>, JjStackError> {
+fn stack_from_rows(output: &str, bookmark: Option<&str>) -> Result<Option<JjStack>, JjStackError> {
     let mut rows = output
         .lines()
         .map(serde_json::from_str)
@@ -132,23 +157,44 @@ fn stack_from_rows(output: &str) -> Result<Option<Stack>, JjStackError> {
         .iter()
         .map(|r| entry(r, id(r), r.bookmarks.join(" ")))
         .collect();
-    // Work above the top bookmark, unless it is only the empty working copy.
-    if let Some(wc) = rows
-        .iter()
-        .find(|r| r.wc && !r.base && r.bookmarks.is_empty())
-        && !bookmarked.iter().any(|r| {
+    // The working copy opens first: its bookmark segment, the (no bookmark)
+    // entry above the top bookmark, or the bookmark under an empty working copy.
+    let wc = rows.iter().find(|r| r.wc && !r.base);
+    let wc_owner = wc.and_then(|wc| {
+        bookmarked.iter().copied().find(|r| {
             let (commits, _) = segment(&by_commit, base, r);
             commits.iter().any(|c| std::ptr::eq(*c, wc))
         })
-        && !(wc.empty && segment(&by_commit, base, wc).0.len() == 1)
+    });
+    let mut start = wc_owner.map(id);
+    if let Some(wc) = wc
+        && wc_owner.is_none()
     {
-        let id = EntryId::NoBookmark(wc.change.clone());
-        entries.push(entry(wc, id, "(no bookmark)".to_string()));
+        let (commits, below) = segment(&by_commit, base, wc);
+        if wc.empty && commits.len() == 1 {
+            start = (!below.base).then(|| id(below));
+        } else {
+            let no_bookmark = EntryId::NoBookmark(wc.change.clone());
+            entries.push(entry(wc, no_bookmark.clone(), "(no bookmark)".to_string()));
+            start = Some(no_bookmark);
+        }
     }
-    if entries.is_empty() {
+    if let Some(name) = bookmark {
+        let named = bookmarked
+            .iter()
+            .find(|r| r.bookmarks.iter().any(|b| b == name));
+        start = Some(id(
+            named.ok_or_else(|| JjStackError::NoBookmark(name.to_string()))?
+        ));
+    }
+    let Some(last) = entries.last() else {
         return Ok(None);
-    }
-    Ok(Some(Stack::new(entries, "trunk()")?))
+    };
+    let start = start.unwrap_or_else(|| last.id.clone());
+    Ok(Some(JjStack {
+        stack: Stack::new(entries, "trunk()")?,
+        start,
+    }))
 }
 
 #[cfg(test)]
@@ -172,8 +218,40 @@ mod tests {
     }
 
     fn read(rows: &[Value]) -> Result<Option<Stack>, JjStackError> {
+        Ok(read_at(rows, None)?.map(|found| found.stack))
+    }
+
+    fn read_at(rows: &[Value], bookmark: Option<&str>) -> Result<Option<JjStack>, JjStackError> {
         let out: String = rows.iter().map(|r| format!("{r}\n")).collect();
-        stack_from_rows(&out)
+        stack_from_rows(&out, bookmark)
+    }
+
+    fn start(rows: &[Value], bookmark: Option<&str>) -> EntryId {
+        read_at(rows, bookmark).unwrap().unwrap().start
+    }
+
+    #[test]
+    fn the_entry_that_holds_the_working_copy_opens_first() {
+        let bm = |name: &str| EntryId::Bookmark(name.into());
+        let inside = [
+            row("c2", "c1", &["b"]),
+            wc(row("c1", "m", &[]), false),
+            base("m"),
+        ];
+        assert_eq!(start(&inside, None), bm("b"));
+        let above = [
+            wc(row("c2", "c1", &[]), true),
+            row("c1", "m", &["a"]),
+            base("m"),
+        ];
+        assert_eq!(start(&above, None), bm("a"));
+        let named = [
+            row("c2", "c1", &["b", "b2"]),
+            row("c1", "m", &["a"]),
+            base("m"),
+        ];
+        assert_eq!(start(&named, Some("b2")), bm("b"));
+        assert_eq!(start(&named, Some("a")), bm("a"));
     }
 
     /// Each entry as `label <- parent: base..head`.
@@ -380,7 +458,7 @@ mod tests {
             jj(root, &["new", "a"]);
             commit(root, "c");
             jj(root, &["new", "b"]);
-            let stack = detect(root).unwrap().unwrap();
+            let stack = detect(root, None).unwrap().unwrap().stack;
             assert_eq!(labels(&stack), ["a", "b", "c"]);
             let parent = |label| {
                 stack
@@ -404,7 +482,10 @@ mod tests {
             let root = dir.path();
             jj(root, &["git", "init"]);
             commit(root, "a");
-            assert!(matches!(detect(root), Err(JjStackError::TrunkNotFound)));
+            assert!(matches!(
+                detect(root, None),
+                Err(JjStackError::TrunkNotFound)
+            ));
         }
     }
 }
