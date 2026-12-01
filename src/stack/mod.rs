@@ -54,6 +54,8 @@ pub struct StackEntry {
     pub head: String,
     pub state: EntryState,
     pub ci: Option<CiStatus>,
+    /// How many files the entry changes, once the source counted them.
+    pub files: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -110,6 +112,11 @@ impl Stack {
 
     pub fn entries(&self) -> &[StackEntry] {
         &self.entries
+    }
+
+    /// For filling in fields a source learns later, such as file counts.
+    pub fn entries_mut(&mut self) -> &mut [StackEntry] {
+        &mut self.entries
     }
 
     /// The rows of the stack box, drawn like `jj log`: the top of the stack
@@ -183,6 +190,7 @@ mod tests {
             head: String::new(),
             state: EntryState::Open,
             ci: None,
+            files: None,
         }
     }
 

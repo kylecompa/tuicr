@@ -9,7 +9,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::App;
-use crate::stack::{CiStatus, EntryState, StackRow};
+use crate::stack::{CiStatus, EntryId, EntryState, StackRow};
 use crate::ui::{styles, text_utils::prefix_within_width};
 
 /// The box shows at most this many rows and scrolls the rest.
@@ -37,7 +37,7 @@ pub(super) fn stack_box_desired_width(app: &App) -> u16 {
     let title = format!(" Stack · {entries} of {entries} ").width();
     let widest = rows
         .iter()
-        .map(|row| row_text(view, row, 0).width())
+        .map(|row| row_text(view, row, 0, &|id| app.stack_entry_progress(id)).width())
         .max()
         .unwrap_or(0);
     u16::try_from(title.max(widest) + 2).unwrap_or(u16::MAX)
@@ -45,6 +45,12 @@ pub(super) fn stack_box_desired_width(app: &App) -> u16 {
 
 pub(super) fn render_stack_box(frame: &mut Frame, app: &mut App, area: Rect) {
     let focused = app.focused_panel == crate::app::FocusedPanel::Stack;
+    let progress: std::collections::HashMap<EntryId, (usize, usize)> = app
+        .stack
+        .iter()
+        .flat_map(|view| view.stack.entries())
+        .filter_map(|e| Some((e.id.clone(), app.stack_entry_progress(&e.id)?)))
+        .collect();
     let theme = &app.theme;
     let Some(view) = app.stack.as_mut() else {
         return;
@@ -86,7 +92,7 @@ pub(super) fn render_stack_box(frame: &mut Frame, app: &mut App, area: Rect) {
         .skip(view.scroll)
         .take(height)
         .map(|row| {
-            let line = Line::raw(row_text(view, row, width));
+            let line = Line::raw(row_text(view, row, width, &|id| progress.get(id).copied()));
             let under_cursor = row
                 .entry
                 .is_some_and(|i| view.stack.entries()[i].id == view.cursor);
@@ -100,9 +106,14 @@ pub(super) fn render_stack_box(frame: &mut Frame, app: &mut App, area: Rect) {
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-/// `graph label`, with the CI mark at the right edge. A label that does not
-/// fit ends in `…`.
-fn row_text(view: &crate::app::StackView, row: &StackRow, width: usize) -> String {
+/// `graph label`, then the progress (`reviewed/total`, comments as `Nc`) and
+/// the CI mark at the right edge. A label that does not fit ends in `…`.
+fn row_text(
+    view: &crate::app::StackView,
+    row: &StackRow,
+    width: usize,
+    progress: &dyn Fn(&EntryId) -> Option<(usize, usize)>,
+) -> String {
     let Some(i) = row.entry else {
         return row.graph.clone();
     };
@@ -117,6 +128,18 @@ fn row_text(view: &crate::app::StackView, row: &StackRow, width: usize) -> Strin
         Some(CiStatus::Running) => " ◌",
         None => "",
     };
+    let mut right = String::new();
+    if let Some((reviewed, comments)) = progress(&entry.id) {
+        right.push_str(&format!(" {reviewed}"));
+        if let Some(total) = entry.files {
+            right.push_str(&format!("/{total}"));
+        }
+        if comments > 0 {
+            right.push_str(&format!(" {comments}c"));
+        }
+    }
+    right.push_str(ci);
+    let ci = right;
     let room = width.saturating_sub(row.graph.width() + 1 + ci.width());
     if label.width() > room {
         label = format!("{}…", prefix_within_width(&label, room.saturating_sub(1)));
@@ -166,7 +189,7 @@ pub fn render_stack_picker(frame: &mut Frame, app: &App) {
 mod tests {
     use super::*;
     use crate::app::StackView;
-    use crate::stack::{EntryId, Stack, StackEntry};
+    use crate::stack::{Stack, StackEntry};
 
     fn view(label: &str, ci: Option<CiStatus>) -> StackView {
         let entry = StackEntry {
@@ -178,13 +201,14 @@ mod tests {
             head: String::new(),
             state: EntryState::Open,
             ci,
+            files: None,
         };
         StackView::new(Stack::new(vec![entry], "main").unwrap(), EntryId::Pr(1))
     }
 
     fn first_row(view: &StackView, width: usize) -> String {
         let rows = view.stack.rows(Some(&view.open));
-        row_text(view, &rows[0], width)
+        row_text(view, &rows[0], width, &|_| None)
     }
 
     #[test]

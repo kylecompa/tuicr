@@ -75,7 +75,23 @@ pub fn detect(repo_root: &Path, bookmark: Option<&str>) -> Result<Option<JjStack
         ],
     )
     .map_err(|e| JjStackError::Jj(e.to_string()))?;
-    stack_from_rows(&output, bookmark)
+    let mut found = stack_from_rows(&output, bookmark)?;
+    for entry in found.iter_mut().flat_map(|f| f.stack.entries_mut()) {
+        let names = crate::vcs::jj::run_jj_command(
+            repo_root,
+            [
+                "diff",
+                "--name-only",
+                "--from",
+                &entry.base,
+                "--to",
+                &entry.head,
+            ],
+        )
+        .map_err(|e| JjStackError::Jj(e.to_string()))?;
+        entry.files = Some(names.lines().count());
+    }
+    Ok(found)
 }
 
 /// One row of the `jj log` template, newest first.
@@ -149,6 +165,7 @@ fn stack_from_rows(output: &str, bookmark: Option<&str>) -> Result<Option<JjStac
                 EntryState::Open
             },
             ci: None,
+            files: None,
         }
     };
     let bookmarked: Vec<&Row> = rows

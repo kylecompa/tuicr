@@ -13,6 +13,8 @@ pub struct StackView {
     pub open: EntryId,
     pub cursor: EntryId,
     pub scroll: usize,
+    /// Reviewed files and comments of each entry's saved session.
+    pub progress: std::collections::HashMap<EntryId, (usize, usize)>,
 }
 
 impl StackView {
@@ -22,6 +24,7 @@ impl StackView {
             cursor: open.clone(),
             open,
             scroll: 0,
+            progress: Default::default(),
         }
     }
 
@@ -45,6 +48,41 @@ impl StackView {
 }
 
 impl App {
+    /// Reviewed files and comments for `entry`: live for the open entry,
+    /// else from its saved session.
+    pub fn stack_entry_progress(&self, entry: &EntryId) -> Option<(usize, usize)> {
+        let view = self.stack.as_ref()?;
+        if *entry == view.open {
+            return Some((self.session.reviewed_count(), self.session.comment_count()));
+        }
+        view.progress.get(entry).copied()
+    }
+
+    /// Re-read every entry's saved session for the stack box's progress.
+    pub fn refresh_stack_progress(&mut self) {
+        let root = self
+            .local_repo_root
+            .clone()
+            .unwrap_or_else(|| self.vcs_info.root_path.clone());
+        let Some(view) = self.stack.as_mut() else {
+            return;
+        };
+        view.progress = view
+            .stack
+            .entries()
+            .iter()
+            .filter_map(|e| {
+                let anchor = e.id.session_anchor()?;
+                let session = crate::persistence::load_latest_anchored_range_session(&root, anchor)
+                    .ok()??;
+                Some((
+                    e.id.clone(),
+                    (session.reviewed_count(), session.comment_count()),
+                ))
+            })
+            .collect();
+    }
+
     pub fn toggle_stack_box(&mut self) {
         self.show_stack = !self.show_stack;
         if !self.show_stack && self.focused_panel == super::FocusedPanel::Stack {
@@ -104,6 +142,7 @@ impl App {
             view.open = id.clone();
             view.cursor = id.clone();
         }
+        self.refresh_stack_progress();
         Ok(())
     }
 
