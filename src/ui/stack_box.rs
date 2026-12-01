@@ -135,6 +135,7 @@ mod tests {
         let entry = StackEntry {
             id: EntryId::Pr(1),
             label: label.to_string(),
+            title: String::new(),
             parent: None,
             base: String::new(),
             head: String::new(),

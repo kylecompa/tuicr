@@ -34,6 +34,8 @@ pub enum CiStatus {
 pub struct StackEntry {
     pub id: EntryId,
     pub label: String,
+    /// The PR title, or the first line of the bookmark's commit description.
+    pub title: String,
     /// `None` for a root entry, which sits on trunk.
     pub parent: Option<EntryId>,
     pub base: String,
@@ -163,6 +165,7 @@ mod tests {
         StackEntry {
             id: EntryId::Bookmark(name.to_string()),
             label: name.to_string(),
+            title: String::new(),
             parent: parent.map(|p| EntryId::Bookmark(p.to_string())),
             base: String::new(),
             head: String::new(),

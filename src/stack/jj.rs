@@ -34,6 +34,7 @@ const REVSET: &str = "fork_point(trunk() | {at}) | roots(fork_point(trunk() | {a
 const TEMPLATE: &str = concat!(
     r#""{\"commit\":" ++ json(commit_id)"#,
     r#" ++ ",\"change\":" ++ json(change_id)"#,
+    r#" ++ ",\"title\":" ++ json(description.first_line())"#,
     r#" ++ ",\"parents\":" ++ json(parents.map(|p| p.commit_id()))"#,
     r#" ++ ",\"bookmarks\":" ++ json(local_bookmarks.map(|b| b.name()))"#,
     r#" ++ ",\"conflicted\":" ++ json(local_bookmarks.filter(|b| b.conflict()).map(|b| b.name()))"#,
@@ -82,6 +83,7 @@ pub fn detect(repo_root: &Path, bookmark: Option<&str>) -> Result<Option<JjStack
 struct Row {
     commit: String,
     change: String,
+    title: String,
     parents: Vec<String>,
     bookmarks: Vec<String>,
     conflicted: Vec<String>,
@@ -137,6 +139,7 @@ fn stack_from_rows(output: &str, bookmark: Option<&str>) -> Result<Option<JjStac
         StackEntry {
             id,
             label,
+            title: top.title.clone(),
             parent: (!below.base).then(|| EntryId::Bookmark(below.bookmarks[0].clone())),
             base: below.commit.clone(),
             head: top.commit.clone(),
@@ -206,6 +209,7 @@ mod tests {
     fn row(commit: &str, parent: &str, bookmarks: &[&str]) -> Value {
         json!({
             "commit": commit, "change": format!("ch-{commit}"), "parents": [parent],
+            "title": format!("{commit} title"),
             "bookmarks": bookmarks, "conflicted": [], "wc": false, "empty": false,
             "base": false, "root": false,
         })
@@ -292,6 +296,7 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(summary(&stack), ["a <- trunk: m..c1", "b <- a: c1..c3"]);
+        assert_eq!(stack.entries()[1].title, "c3 title");
     }
 
     #[test]
