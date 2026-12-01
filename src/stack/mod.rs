@@ -32,7 +32,7 @@ pub enum CiStatus {
 pub struct StackEntry {
     pub id: EntryId,
     pub label: String,
-    /// `None` for the root entry, which sits on trunk.
+    /// `None` for a root entry, which sits on trunk.
     pub parent: Option<EntryId>,
     pub base: String,
     pub head: String,
@@ -42,11 +42,11 @@ pub struct StackEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StackError {
-    #[error("a stack needs exactly one root entry")]
-    NotOneRoot,
+    #[error("a stack needs a root entry")]
+    NoRoot,
     #[error("parent {0:?} is not in the stack")]
     UnknownParent(EntryId),
-    #[error("{0:?} is not reachable from the root")]
+    #[error("{0:?} is not reachable from a root")]
     Unreachable(EntryId),
 }
 
@@ -55,7 +55,7 @@ pub enum StackError {
 pub struct Stack {
     entries: Vec<StackEntry>,
     children: Vec<Vec<usize>>,
-    root: usize,
+    roots: Vec<usize>,
     trunk: String,
 }
 
@@ -72,11 +72,11 @@ impl Stack {
                 }
             }
         }
-        let [root] = roots[..] else {
-            return Err(StackError::NotOneRoot);
-        };
+        if roots.is_empty() {
+            return Err(StackError::NoRoot);
+        }
         let mut seen = vec![false; entries.len()];
-        let mut todo = vec![root];
+        let mut todo = roots.clone();
         while let Some(i) = todo.pop() {
             seen[i] = true;
             todo.extend(&children[i]);
@@ -87,7 +87,7 @@ impl Stack {
         Ok(Self {
             entries,
             children,
-            root,
+            roots,
             trunk: trunk.into(),
         })
     }
@@ -101,7 +101,7 @@ impl Stack {
     /// lane, and each other child gets a side lane closed by `├─╯`.
     pub fn rows(&self, open: Option<&EntryId>) -> Vec<StackRow> {
         let mut rows = Vec::new();
-        self.walk(self.root, "", open, &mut rows);
+        self.walk_lanes(&self.roots, "", open, &mut rows);
         rows.push(StackRow {
             graph: format!("◆ {}", self.trunk),
             entry: None,
@@ -109,14 +109,19 @@ impl Stack {
         rows
     }
 
-    fn walk(&self, i: usize, lane: &str, open: Option<&EntryId>, rows: &mut Vec<StackRow>) {
-        let (first, sides) = match self.children[i].split_first() {
-            Some((first, sides)) => (Some(*first), sides),
-            None => (None, &[][..]),
+    /// Draw `kids` above their parent: the first in `lane`, the others in
+    /// side lanes. Roots are the children of the trunk row.
+    fn walk_lanes(
+        &self,
+        kids: &[usize],
+        lane: &str,
+        open: Option<&EntryId>,
+        rows: &mut Vec<StackRow>,
+    ) {
+        let Some((&first, sides)) = kids.split_first() else {
+            return;
         };
-        if let Some(first) = first {
-            self.walk(first, lane, open, rows);
-        }
+        self.walk(first, lane, open, rows);
         for &side in sides {
             self.walk(side, &format!("{lane}│ "), open, rows);
             rows.push(StackRow {
@@ -124,6 +129,10 @@ impl Stack {
                 entry: None,
             });
         }
+    }
+
+    fn walk(&self, i: usize, lane: &str, open: Option<&EntryId>, rows: &mut Vec<StackRow>) {
+        self.walk_lanes(&self.children[i], lane, open, rows);
         let glyph = if open == Some(&self.entries[i].id) {
             '◉'
         } else {
@@ -161,12 +170,9 @@ mod tests {
     }
 
     #[test]
-    fn a_stack_needs_exactly_one_root_and_known_parents() {
+    fn a_stack_needs_a_root_and_known_parents() {
         assert!(Stack::new(vec![entry("a", None), entry("b", Some("a"))], "main").is_ok());
-        assert_eq!(
-            Stack::new(vec![entry("a", None), entry("b", None)], "main"),
-            Err(StackError::NotOneRoot)
-        );
+        assert_eq!(Stack::new(vec![], "main"), Err(StackError::NoRoot));
         assert_eq!(
             Stack::new(vec![entry("a", None), entry("b", Some("x"))], "main"),
             Err(StackError::UnknownParent(EntryId::Bookmark("x".into())))
@@ -228,5 +234,13 @@ mod tests {
                 "◆ main",
             ]
         );
+    }
+
+    /// Two bookmarks that both start on trunk are side by side, like jj log.
+    #[test]
+    fn several_roots_share_the_trunk_row() {
+        let stack = Stack::new(vec![entry("a", None), entry("b", None)], "main").unwrap();
+        let graphs: Vec<String> = stack.rows(None).into_iter().map(|r| r.graph).collect();
+        assert_eq!(graphs, ["○", "│ ○", "├─╯", "◆ main"]);
     }
 }

@@ -7,7 +7,7 @@ tuicr is a terminal tool for code review. It reviews local changes and forge pul
 ### Stacks
 
 **Stack**:
-A tree of stack entries. Each entry builds on exactly one parent entry and can have several children. The root entry is the one that lands first.
+A tree of stack entries. Each entry builds on one parent entry, or on trunk, and can have several children. A root entry builds on trunk and lands first.
 _Avoid_: Chain, train, series
 
 **Stack entry**:
