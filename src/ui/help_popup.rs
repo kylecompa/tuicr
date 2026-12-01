@@ -870,6 +870,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                "  :clip stack",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" Copy the whole stack review to clipboard"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 "  :clipq    ",
                 Style::default().add_modifier(Modifier::BOLD),
             ),

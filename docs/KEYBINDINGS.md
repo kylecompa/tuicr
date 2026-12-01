@@ -292,6 +292,7 @@ In command mode,
 | `:e` (`:reload`) | Reload diff files |
 | `:edit` | Open focused file in `$EDITOR` |
 | `:clip` (`:export`) | Copy review to clipboard |
+| `:clip stack` (`:export stack`) | Copy the whole stack review: a section per entry that has comments, base first, numbered 1 to N |
 | `:clipq` | Copy review to clipboard and quit without saving, like `:q!` (stays open when nothing was copied) |
 | `:file <path>` | Write the same review to `<path>`, replacing any file there (`~/` means home) |
 | `:copy-url` | Copy the open PR URL to clipboard (PR mode) |

@@ -196,4 +196,95 @@ impl App {
         }
         opened
     }
+
+    /// `:clip stack`: one document with a section per entry that has
+    /// comments, base first. The open entry uses the live session and diff;
+    /// the others use their latest saved session.
+    pub fn stack_export(&self) -> Result<String> {
+        let view = self
+            .stack
+            .as_ref()
+            .ok_or_else(|| TuicrError::InvalidInput("no stack open".into()))?;
+        let root = self
+            .local_repo_root
+            .clone()
+            .unwrap_or_else(|| self.vcs_info.root_path.clone());
+        let entries = view.stack.entries();
+        // Base first: the stack box order reversed keeps children after
+        // their parent.
+        let order: Vec<&crate::stack::StackEntry> = view
+            .stack
+            .rows(None)
+            .iter()
+            .rev()
+            .filter_map(|r| r.entry)
+            .map(|i| &entries[i])
+            .collect();
+        let label = |id: &Option<EntryId>| match id {
+            Some(id) => entries
+                .iter()
+                .find(|e| &e.id == id)
+                .map_or("?", |e| e.label.as_str()),
+            None => "trunk",
+        };
+        let mut owned = Vec::new();
+        for entry in order {
+            let session = if entry.id == view.open {
+                self.session.clone()
+            } else {
+                let saved = entry.id.session_anchor().and_then(|anchor| {
+                    crate::persistence::load_latest_anchored_range_session(&root, anchor).ok()?
+                });
+                match saved {
+                    Some(session) => session,
+                    None => continue,
+                }
+            };
+            let changes = crate::vcs::jj::run_jj_command(
+                &root,
+                [
+                    "log",
+                    "--no-graph",
+                    "--reversed",
+                    "-r",
+                    &format!("{}..{}", entry.base, entry.head),
+                    "-T",
+                    "change_id.short() ++ \"\\n\"",
+                ],
+            )?;
+            let changes: Vec<&str> = changes.lines().collect();
+            let heading = format!(
+                "Bookmark {} (on {}, changes {})",
+                entry.label,
+                label(&entry.parent),
+                changes.join(", ")
+            );
+            let source = crate::app::DiffSource::CommitRange(vec![entry.head.clone()]);
+            owned.push((entry.id == view.open, heading, session, source));
+        }
+        let sections: Vec<crate::output::StackExportSection> = owned
+            .iter()
+            .map(
+                |(open, heading, session, source)| crate::output::StackExportSection {
+                    heading: heading.clone(),
+                    session,
+                    diff_source: if *open { &self.diff_source } else { source },
+                    diff: if *open {
+                        self.export_diff()
+                    } else {
+                        crate::output::ExportDiff::default()
+                    },
+                },
+            )
+            .collect();
+        let open_label = entries
+            .iter()
+            .find(|e| e.id == view.open)
+            .map_or("?", |e| e.label.as_str());
+        let scope = format!(
+            "Reviewing the jj stack on {open_label} ({} bookmarks)",
+            entries.len()
+        );
+        crate::output::generate_stack_export(&scope, &sections, &self.comment_types, &self.export)
+    }
 }

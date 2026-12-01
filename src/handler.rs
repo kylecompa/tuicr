@@ -40,6 +40,7 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     CommandSpec::new(&["e", "reload"], CommandKind::Reload),
     CommandSpec::new(&["edit"], CommandKind::Edit),
     CommandSpec::new(&["clip", "export"], CommandKind::Export),
+    CommandSpec::new(&["clip stack", "export stack"], CommandKind::ExportStack),
     CommandSpec::new(&["clipq"], CommandKind::ExportForceQuit),
     CommandSpec::new(&["copy-url"], CommandKind::CopyUrl),
     CommandSpec::new(
@@ -183,6 +184,7 @@ enum CommandKind {
     ToggleCommits,
     ToggleStack,
     StackPicker,
+    ExportStack,
     SetShowReviewed(bool),
     ToggleShowReviewed,
     SetMinimalUi(bool),
@@ -904,6 +906,27 @@ fn handle_copy_pr_url(app: &mut App) {
 /// Export review: either to clipboard or set pending stdout output based on app.output_to_stdout.
 /// When output_to_stdout is true, stores the content and sets should_quit.
 /// Returns false when nothing was exported; the reason is then on the status line.
+/// `:clip stack`: export every entry of the open stack as one document.
+fn export_stack(app: &mut App) {
+    let text = match app.stack_export() {
+        Ok(text) => text,
+        Err(e) => return app.set_warning(format!("{e}")),
+    };
+    if app.output_to_stdout {
+        app.pending_stdout_output = Some(text);
+        app.should_quit = true;
+        return;
+    }
+    match copy_text_to_clipboard_with(
+        &text,
+        app.clipboard_override.as_deref(),
+        app.clipboard_command.as_deref(),
+    ) {
+        Ok(copy) => app.set_copy_status(&copy, copy.message("Stack review")),
+        Err(e) => app.set_warning(format!("{e}")),
+    }
+}
+
 fn handle_export(app: &mut App) -> bool {
     export_review(app, false)
 }
@@ -1525,6 +1548,10 @@ fn dispatch_command(app: &mut App, kind: CommandKind) -> CommandAfterDispatch {
         }
         CommandKind::Export => {
             handle_export(app);
+            CommandAfterDispatch::ExitCommandMode
+        }
+        CommandKind::ExportStack => {
+            export_stack(app);
             CommandAfterDispatch::ExitCommandMode
         }
         CommandKind::ExportForceQuit => {
