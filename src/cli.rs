@@ -20,6 +20,8 @@ pub struct CliArgs {
     pub no_update_check: bool,
     /// Commit/revision range to review.
     pub revisions: Option<String>,
+    /// `--stack [BOOKMARK]`: review a jj bookmark stack.
+    pub stack: Option<Option<String>>,
     /// Skip commit selector and review uncommitted changes directly.
     pub working_tree: bool,
     /// Filter diff to a specific file or directory path.
@@ -73,6 +75,15 @@ struct TuiOptions {
         allow_hyphen_values = true
     )]
     revisions: Option<String>,
+
+    /// Review the jj bookmark stack around @, or the stack that holds BOOKMARK.
+    #[arg(
+        long = "stack",
+        value_name = "BOOKMARK",
+        num_args = 0..=1,
+        conflicts_with_all = ["revisions", "working_tree", "file_paths", "all_files"],
+    )]
+    stack: Option<Option<String>>,
 
     /// Color theme to use. Bundled themes resolve first; local themes are
     /// loaded from the config `themes/` directory.
@@ -378,6 +389,7 @@ impl From<Cli> for CliArgs {
             output_to_stdout: options.stdout,
             no_update_check: options.no_update_check,
             revisions: options.revisions,
+            stack: options.stack,
             working_tree: options.working_tree,
             path_filter: options.path_filter,
             file_paths: options.file_paths,
@@ -401,6 +413,7 @@ impl TuiOptions {
             || self.stdout
             || self.no_update_check
             || self.revisions.is_some()
+            || self.stack.is_some()
             || self.working_tree
             || self.path_filter.is_some()
             || !self.file_paths.is_empty()
@@ -426,6 +439,7 @@ impl TuiOptions {
             stdout: self.stdout || later.stdout,
             no_update_check: self.no_update_check || later.no_update_check,
             revisions,
+            stack: later.stack.or(self.stack),
             working_tree: self.working_tree || later.working_tree,
             path_filter: later.path_filter.or(self.path_filter),
             file_paths,
@@ -845,6 +859,21 @@ mod tests {
     fn should_parse_working_tree_long_flag() {
         let parsed = parse_for_test(&["tuicr", "--working-tree"]).expect("parse should succeed");
         assert!(parsed.working_tree);
+    }
+
+    #[test]
+    fn should_parse_stack_with_and_without_a_bookmark() {
+        assert_eq!(parse_for_test(&["tuicr"]).unwrap().stack, None);
+        assert_eq!(
+            parse_for_test(&["tuicr", "--stack"]).unwrap().stack,
+            Some(None)
+        );
+        assert_eq!(
+            parse_for_test(&["tuicr", "--stack", "low"]).unwrap().stack,
+            Some(Some("low".to_string()))
+        );
+        let err = parse_for_test(&["tuicr", "--stack", "-r", "@"]).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::ArgumentConflict);
     }
 
     #[test]

@@ -232,6 +232,20 @@ fn main() -> anyhow::Result<()> {
         Some("oldest") => app::CommitSelectionStart::Oldest,
         _ => app::CommitSelectionStart::All,
     };
+    // `--stack` opens one entry of a jj bookmark stack as a commit range.
+    let (revisions, commit_selection) = match &cli_args.stack {
+        None => (cli_args.revisions.clone(), commit_selection),
+        Some(bookmark) => match stack_entry_range(
+            bookmark.as_deref(),
+            cli_args.pr_target.is_some() || cli_args.pr_current_branch,
+        ) {
+            Ok(range) => (Some(range), app::CommitSelectionStart::StackEntry),
+            Err(message) => {
+                eprintln!("Error: {message}");
+                std::process::exit(1);
+            }
+        },
+    };
     let pr_comments_visibility = match config_outcome
         .config
         .as_ref()
@@ -251,7 +265,7 @@ fn main() -> anyhow::Result<()> {
                 .and_then(|cfg| cfg.comment_types.clone()),
             cli_args.output_to_stdout,
             AppStartupOptions {
-                revisions: cli_args.revisions.as_deref(),
+                revisions: revisions.as_deref(),
                 working_tree: cli_args.working_tree,
                 path_filter: cli_args.path_filter.as_deref(),
                 file_path: if cli_args.revisions.is_none() {
@@ -677,6 +691,25 @@ fn run_editor_from_tui<W: Write>(
     };
     suspension.resume()?;
     Ok(editor_result.map(|()| EditorOutcome::Finished))
+}
+
+/// The commit range (`base..head` commit IDs) of the jj stack entry that
+/// `tuicr --stack [bookmark]` opens first.
+fn stack_entry_range(bookmark: Option<&str>, pr_mode: bool) -> Result<String, String> {
+    if pr_mode {
+        return Err("--stack cannot be used with `tuicr pr`".to_string());
+    }
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let found = tuicr::stack::jj::detect(&cwd, bookmark)
+        .map_err(|e| e.to_string())?
+        .ok_or("no jj bookmark stack found around @")?;
+    let entry = found
+        .stack
+        .entries()
+        .iter()
+        .find(|e| e.id == found.start)
+        .ok_or("the stack has no entry to open")?;
+    Ok(format!("{}..{}", entry.base, entry.head))
 }
 
 #[cfg(test)]

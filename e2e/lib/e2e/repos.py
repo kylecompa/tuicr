@@ -291,6 +291,23 @@ def use_jj(s: Scenario) -> None:
     s.env.update(ident)
 
 
+def jj_stack_repo(d: str | Path) -> Path:
+    """Needs use_jj first. A bookmark stack on trunk() = `main@origin` (a bare repo next to `d`): bookmark `low` (adds
+    low.txt), then bookmark `high` over two commits (high1.txt, high2.txt), then the empty working copy."""
+    d = fresh(d)
+    origin = fresh(Path(d).with_name(f"{Path(d).name}-origin.git"))
+    run(origin, "git", "init", "-q", "--bare", ".")
+    run(d, "jj", "--quiet", "git", "init", ".")
+    run(d, "jj", "--quiet", "git", "remote", "add", "origin", str(origin))
+    for name, bookmark in [("base", "main"), ("low", "low"), ("high1", None), ("high2", "high")]:
+        write(d / f"{name}.txt", f"{name} line\n")
+        run(d, "jj", "--quiet", "commit", "-m", name)
+        if bookmark:
+            run(d, "jj", "--quiet", "bookmark", "create", bookmark, "-r", "@-")
+    run(d, "jj", "--quiet", "git", "push", "--remote", "origin", "-b", "main")
+    return d
+
+
 def hg_repo(d: str | Path) -> Path:
     """Needs use_hg first. Modified z, added a, removed m, untouched k."""
     d = fresh(d)

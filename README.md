@@ -60,6 +60,7 @@ which install methods it supports.
 ```bash
 tuicr -w                    # review uncommitted changes (plain `tuicr` opens a target picker)
 tuicr -r main..HEAD         # or a commit range
+tuicr --stack               # or a jj bookmark stack, one bookmark at a time
 tuicr pr 125                # or a PR/MR/change on any supported forge
 ```
 

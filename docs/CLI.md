@@ -74,6 +74,7 @@ local-review flags `-r`, `-w`, `-p`, `--file` and `-A`.
 | Flag | Short | Value | Description |
 |---|---|---|---|
 | `--revisions` | `-r` | `REVSET` | Commit range / revset to review. Syntax depends on the VCS backend (`main..HEAD` for git, a jj revset for jj) |
+| `--stack` | | `[BOOKMARK]` | Review a jj bookmark stack: the stack around `@`, or the stack that holds `BOOKMARK`. Opens one bookmark segment as one cumulative diff, with the commit pane hidden. Needs jj 0.31 or later and a `trunk()` that resolves. Conflicts with `-r`, `-w`, `--file`, `-A` and `pr` |
 | `--theme` | | `THEME` | Color theme. Bundled names resolve first, then `<config>/themes/<name>.toml` |
 | `--appearance` | | `light`, `dark`, `system` | Appearance mode, used when no explicit theme is set |
 | `--path` | `-p` | `PATH` | Filter the diff to a file or directory |
