@@ -53,6 +53,7 @@ fn should_select_the_only_commit_when_started_with_one_revision() {
         false,
         AppStartupOptions {
             revisions: Some("HEAD~1..HEAD"),
+            session_anchor: None,
             working_tree: false,
             path_filter: None,
             file_path: None,

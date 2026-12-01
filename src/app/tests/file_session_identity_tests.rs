@@ -26,6 +26,7 @@ fn file_options(path: &str) -> AppStartupOptions<'_> {
         include_untracked: true,
         staged_markers: false,
         revisions: None,
+        session_anchor: None,
         working_tree: false,
         path_filter: None,
         file_path: Some(path),

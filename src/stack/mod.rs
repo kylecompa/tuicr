@@ -15,6 +15,18 @@ pub enum EntryId {
     NoBookmark(String),
 }
 
+impl EntryId {
+    /// What a local entry's session is anchored on: the bookmark name, or
+    /// the change ID. PR entries use PR sessions instead.
+    pub fn session_anchor(&self) -> Option<&str> {
+        match self {
+            EntryId::Pr(_) => None,
+            EntryId::Bookmark(name) => Some(name),
+            EntryId::NoBookmark(change) => Some(change),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryState {
     Open,

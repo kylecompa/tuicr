@@ -310,7 +310,15 @@ impl App {
                 highlighter,
                 diff_load_options,
             )?;
-            let session = Self::load_or_create_commit_range_session(&vcs_info, &commit_ids);
+            let session = match options.session_anchor {
+                Some(anchor) => Self::load_or_create_anchored_range_session(
+                    &vcs_info,
+                    &commit_ids,
+                    anchor,
+                    &diff_files,
+                ),
+                None => Self::load_or_create_commit_range_session(&vcs_info, &commit_ids),
+            };
             // Get commit info for the inline commit selector
             let review_commits = crate::profile::time_with(
                 "startup.selected_commit_info",

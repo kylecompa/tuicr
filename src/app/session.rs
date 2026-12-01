@@ -567,6 +567,46 @@ impl App {
         Self::load_or_create_range_session(vcs_info, commit_ids, SessionDiffSource::CommitRange)
     }
 
+    /// The session of a stack entry, anchored on `anchor` (its bookmark, or
+    /// the change ID of a "(no bookmark)" entry) instead of the bookmark at
+    /// `@`. If the entry's commits changed since its last review, the new
+    /// session starts from the anchor's latest session, the way a PR's new
+    /// head does.
+    pub(in crate::app) fn load_or_create_anchored_range_session(
+        vcs_info: &VcsInfo,
+        commit_ids: &[String],
+        anchor: &str,
+        diff_files: &[DiffFile],
+    ) -> ReviewSession {
+        let anchored = VcsInfo {
+            branch_name: Some(anchor.to_string()),
+            ..vcs_info.clone()
+        };
+        let head = commit_ids.last().map(String::as_str).unwrap_or_default();
+        let reviewed_before = load_latest_session_for_context(
+            &anchored.root_path,
+            Some(anchor),
+            head,
+            SessionDiffSource::CommitRange,
+            Some(commit_ids),
+        )
+        .is_ok_and(|found| found.is_some());
+        let mut session = Self::load_or_create_commit_range_session(&anchored, commit_ids);
+        if reviewed_before {
+            return session;
+        }
+        // The carry-forward walks the new session's files.
+        for file in diff_files {
+            session.add_diff_file(file);
+        }
+        match crate::persistence::load_latest_anchored_range_session(&anchored.root_path, anchor) {
+            Ok(Some(previous)) => {
+                Self::reviewed_state_carried_forward(&previous, session, diff_files, &[])
+            }
+            Ok(None) | Err(_) => session,
+        }
+    }
+
     pub(in crate::app) fn load_or_create_staged_unstaged_and_commits_session(
         vcs_info: &VcsInfo,
         commit_ids: &[String],

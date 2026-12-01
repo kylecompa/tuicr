@@ -45,6 +45,7 @@ fn stage(repo: &Repository) {
 fn options(revisions: Option<&str>, working_tree: bool) -> AppStartupOptions<'_> {
     AppStartupOptions {
         revisions,
+        session_anchor: None,
         working_tree,
         path_filter: None,
         file_path: None,

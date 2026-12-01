@@ -89,10 +89,16 @@ impl App {
             return Ok(());
         };
         let range = format!("{}..{}", entry.base, entry.head);
+        let anchor = id.session_anchor().map(str::to_string);
         let opened = self.with_local_vcs(|app| {
             let ids = app.vcs.resolve_revision_range(&range)?.commit_ids.to_vec();
             let commits = app.vcs.get_commits_info(&ids)?;
-            app.load_commit_range_selection(ids, commits, CommitSelectionStart::StackEntry)
+            app.load_commit_range_selection(
+                ids,
+                commits,
+                CommitSelectionStart::StackEntry,
+                anchor.as_deref(),
+            )
         })?;
         if opened && let Some(view) = self.stack.as_mut() {
             view.open = id.clone();

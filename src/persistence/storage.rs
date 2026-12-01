@@ -940,6 +940,45 @@ pub fn load_latest_session_for_context(
     Ok(Some((full_path, session)))
 }
 
+/// The most recently updated commit-range session in `repo_path` whose slug
+/// is anchored on `anchor` (a jj bookmark or change ID), whatever its range.
+/// A stack entry seeds its session from it after a rebase changed the range.
+pub fn load_latest_anchored_range_session(
+    repo_path: &Path,
+    anchor: &str,
+) -> Result<Option<ReviewSession>> {
+    let reviews_dir = get_reviews_dir()?;
+    maybe_migrate(&reviews_dir)?;
+    let owner_repo = slug::resolve_owner_repo(repo_path)
+        .map_err(|e| TuicrError::CorruptedSession(format!("slug derive: {e}")))?;
+    let any_range = [String::from("0")];
+    let example = slug::build_local_slug(
+        owner_repo,
+        Some(anchor),
+        "0",
+        SessionDiffSource::CommitRange,
+        Some(&any_range),
+    )
+    .map_err(|e| TuicrError::CorruptedSession(format!("slug build: {e}")))?
+    .to_string();
+    // `<owner/repo>@<anchor>/commits/`: every range of this anchor.
+    let prefix = &example[..example.rfind('/').unwrap_or(0) + 1];
+    let canonical = fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf());
+    let manifest = read_manifest(&reviews_dir)?;
+    let latest = manifest
+        .iter()
+        .filter(|(slug, entry)| {
+            slug.starts_with(prefix)
+                && matches!(entry.kind, ManifestKind::Local)
+                && entry.canonical_repo_path.as_deref() == Some(canonical.as_path())
+        })
+        .max_by_key(|(_, entry)| entry.updated_at);
+    match latest {
+        Some((_, entry)) => Ok(Some(load_session(&reviews_dir.join(&entry.path))?)),
+        None => Ok(None),
+    }
+}
+
 pub(crate) fn list_sessions_for_selector_in_dir(
     reviews_dir: &Path,
     selector: &Path,

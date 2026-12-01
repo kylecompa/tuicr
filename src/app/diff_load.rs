@@ -2391,6 +2391,7 @@ mod tests {
             include_untracked: false,
             staged_markers: true,
             revisions: None,
+            session_anchor: None,
             working_tree: false,
             path_filter: None,
             file_path: None,

@@ -270,6 +270,9 @@ fn main() -> anyhow::Result<()> {
             cli_args.output_to_stdout,
             AppStartupOptions {
                 revisions: revisions.as_deref(),
+                session_anchor: stack
+                    .as_ref()
+                    .and_then(|found| found.start.session_anchor()),
                 working_tree: cli_args.working_tree,
                 path_filter: cli_args.path_filter.as_deref(),
                 file_path: if cli_args.revisions.is_none() {

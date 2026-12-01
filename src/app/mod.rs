@@ -2209,6 +2209,9 @@ struct RevisionReview {
 
 pub struct AppStartupOptions<'a> {
     pub revisions: Option<&'a str>,
+    /// `tuicr --stack`: anchor the range session on this bookmark or change
+    /// ID instead of the bookmark at `@`.
+    pub session_anchor: Option<&'a str>,
     pub working_tree: bool,
     pub path_filter: Option<&'a str>,
     pub file_path: Option<&'a str>,

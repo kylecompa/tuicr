@@ -34,6 +34,7 @@ fn commit_file(repo: &Repository, content: &str, message: &str) {
 fn startup_options(working_tree: bool) -> AppStartupOptions<'static> {
     AppStartupOptions {
         revisions: Some("HEAD..HEAD~1"),
+        session_anchor: None,
         working_tree,
         path_filter: None,
         file_path: None,

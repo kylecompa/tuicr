@@ -67,6 +67,7 @@ Local and PR session slug identity (`resolve_owner_repo`): `docs/FORGES.md` F12.
 - Local reloads re-run VCS diff loading and `.tuicrignore` filtering; full reloads persist file hashes and invalidated review markers without saving unrelated dirty state; strict commit subsets stay live-only; manual `:e` also reloads persisted comments before applying the diff.
 - Switching local targets (`confirm_commit_selection`, `sessions_tab_select`) saves the outgoing session via `App::save_outgoing_session` in the loaders only, after the diff fetched (not on NoChanges/failed resumes), aborting on save failure; `sessions_tab_select` re-reads the selected JSON after the loader, since the row may be the open session.
 - `clear_commit_pane` and `install_review_commits` move focus off a hidden commit pane.
+- A stack entry's range session (`load_or_create_anchored_range_session`) is anchored on the entry's bookmark, or on the change ID of a "(no bookmark)" entry, instead of the bookmark at `@`. If no session matches the entry's current range, the new session is seeded from the anchor's latest range session (`load_latest_anchored_range_session`) with `reviewed_state_carried_forward`, the way a PR's new head is. A comment made with the whole entry selected gets no `commit_id`, so it survives a rebase.
 
 ## Clipboard and export (`src/output/markdown.rs`)
 

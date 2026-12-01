@@ -538,7 +538,12 @@ impl App {
                     return Ok(());
                 };
                 let ordered_ids = commits.iter().map(|c| c.id.clone()).collect();
-                self.load_commit_range_selection(ordered_ids, commits, self.commit_selection_start)
+                self.load_commit_range_selection(
+                    ordered_ids,
+                    commits,
+                    self.commit_selection_start,
+                    None,
+                )
             }
             SessionDiffSource::WorkingTree => self.load_working_tree_selection(),
             SessionDiffSource::Unstaged => self.load_unstaged_selection(false),
@@ -931,6 +936,11 @@ impl App {
         if start != end {
             return None;
         }
+        // A stack entry is one review: a comment on the whole entry belongs
+        // to the entry, so it survives a rebase. Narrowing still stamps.
+        if self.stack.is_some() && start == 0 && end + 1 == self.review_commits.len() {
+            return None;
+        }
         self.review_commits
             .get(start)
             .filter(|c| !Self::is_special_commit(c))
@@ -1123,6 +1133,7 @@ impl App {
             selected_ids,
             selected_commits,
             self.commit_selection_start,
+            None,
         )
         .map(|_| ())
     }
@@ -1135,6 +1146,7 @@ impl App {
         selected_ids: Vec<String>,
         selected_commits: Vec<CommitInfo>,
         start: CommitSelectionStart,
+        anchor: Option<&str>,
     ) -> Result<bool> {
         // Get the diff for the selected commits
         let highlighter = self.theme.syntax_highlighter();
@@ -1154,7 +1166,15 @@ impl App {
         };
 
         self.save_outgoing_session()?;
-        self.session = Self::load_or_create_commit_range_session(&self.vcs_info, &selected_ids);
+        self.session = match anchor {
+            Some(anchor) => Self::load_or_create_anchored_range_session(
+                &self.vcs_info,
+                &selected_ids,
+                anchor,
+                &diff_files,
+            ),
+            None => Self::load_or_create_commit_range_session(&self.vcs_info, &selected_ids),
+        };
 
         // Add files to session
         for file in &diff_files {
